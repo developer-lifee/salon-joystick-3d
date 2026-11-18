@@ -1,0 +1,27 @@
+Num mundo onde a escuridão devora cada fóton, Lumi precisa trazer a luz de volta usando física óptica de verdade e um motor de Ray Tracing 3D criado do zero em Metal.
+
+Lumi: Laser Tracer mistura ação tática, exploração em 3D, quebra-cabeças quânticos e multiplayer numa experiência fluida de até 120 FPS com ProMotion e upscaling MetalFX.
+
+PRINCIPAIS RECURSOS
+
+• Combate Fotônico e Escudo Espelhado
+Alterne entre Lanterna, Laser e Escudo Espelhado em primeira ou terceira pessoa. Use cobertura, ative o Slow-Mo e devolva os disparos inimigos direto para quem atirou — inclusive os lasers aéreos dos Drones Sentinela.
+
+• Campanha de 15 Ondas e Modo Sobrevivência
+Descubra a origem de Lumi num prólogo cinematográfico narrado em 5 capítulos, disponível em 11 idiomas. Enfrente ondas de Fotófagos até derrotar o Golem Colosso de Vantablack e desbloquear o Modo Sobrevivência.
+
+• Mundo Conectado e Física em Tempo Real
+Explore o Grande Aqueduto, desça o tobogã aquático de 5,6 m, encare percursos de parkour, mergulhe até -11 metros no reino submerso com bolhas e cáusticas e atravesse o portal líquido até o Grande Salão Arco-Íris. Você também pode personalizar as luzes ambientes e os neons do cenário.
+
+• Quebra-Cabeças Ópticos e Quânticos
+Alinhe feixes contínuos de fótons entre espelhos para energizar o receptor Chrono-Core, abra baús quânticos com minigames e resolva grades de refletores.
+
+• Multiplayer Local e via Game Center (Até 8 Jogadores)
+Jogue em rede local ou pelo Game Center nos modos Cooperativo (com reanimação de aliados), Equipes (de 1x1 a 4x4) e Duelo de Luz, além de 11 conquistas integradas.
+
+• Gráficos de Console, TV e Controles Avançados
+- Motor de Ray Tracing 3D em Metal em tempo real, com MetalFX espacial e temporal.
+- Saída para tela externa via AirPlay, HDMI ou USB-C, com modo Cinema 4K na TV.
+- Suporte completo a controles físicos (MFi, PlayStation e Xbox) e HUD touch totalmente personalizável.
+- Suporte nativo ao iPhone Duo, com modo de tela dupla e controle tático dedicado.
+- Trilha sonora chiptune e efeitos sonoros sintetizados em tempo real.

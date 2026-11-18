@@ -1,0 +1,27 @@
+En un mundo donde la oscuridad consume cada fotón, Lumi debe recuperar la luz usando física óptica real y un motor de Ray Tracing 3D creado desde cero en Metal.
+
+Lumi: Laser Tracer combina acción táctica, exploración 3D, puzles cuánticos y multijugador en una experiencia fluida hasta a 120 FPS con ProMotion y escalado MetalFX.
+
+CARACTERÍSTICAS PRINCIPALES
+
+• Combate Fotónico y Escudo Espejo
+Alterna entre Linterna, Láser y Escudo Espejo en primera o tercera persona. Usa cobertura, activa el modo Slow-Mo y devuelve a los enemigos sus propios disparos, incluidos los láseres aéreos de los Drones Centinela.
+
+• Campaña de 15 Oleadas y Supervivencia
+Descubre el origen de Lumi en un prólogo cinematográfico narrado en 5 capítulos, disponible en 11 idiomas. Enfrenta hordas de Fotófagos hasta derrotar al Gólem Colosal de Vantablack y desbloquear el modo Supervivencia.
+
+• Mundo Conectado y Físicas en Tiempo Real
+Explora el Gran Acueducto, lánzate por el tobogán de 5,6 m, supera circuitos de parkour, bucea hasta los -11 metros en el reino sumergido con burbujas y cáusticas, y cruza el portal líquido hacia el Gran Salón Arcoíris. Personaliza además las luces ambientales y neones de la escena.
+
+• Puzles Ópticos y Cuánticos
+Alinea haces continuos de fotones entre espejos para activar el receptor del Chrono-Core, abre cofres cuánticos con minijuegos y resuelve rejillas reflectoras.
+
+• Multijugador Local y Game Center (hasta 8 jugadores)
+Juega en red local o Game Center en modos Cooperativo (con reanimación de compañeros), Versus por equipos (1v1 hasta 4v4) y Duelo de Luces, además de 11 logros integrados.
+
+• Gráficos de Consola, TV y Controles Avanzados
+- Motor Ray Tracing 3D en Metal con MetalFX espacial y temporal.
+- Salida a pantalla externa por AirPlay, HDMI o USB-C con modo Cine 4K TV.
+- Soporte para mandos físicos (MFi, PlayStation y Xbox) y HUD táctil totalmente personalizable.
+- Soporte nativo para iPhone Duo con modo de doble pantalla y mando táctico dedicado.
+- Banda sonora y efectos chiptune sintetizados en tiempo real.

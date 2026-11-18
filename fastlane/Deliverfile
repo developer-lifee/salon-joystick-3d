@@ -1,0 +1,8 @@
+app_identifier("com.estebanavila.RtPruebas")
+app_version("2.2")
+platform("ios")
+skip_binary_upload(true)
+skip_screenshots(true)
+skip_app_version_update(false)
+force(false)
+precheck_include_in_app_purchases(false)

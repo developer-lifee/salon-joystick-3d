@@ -1,0 +1,6 @@
+• Jogo completo em 11 idiomas: inglês, espanhol, português, francês, alemão, italiano, hindi, japonês, coreano e chinês (simplificado e tradicional).
+• Baús quânticos com 6 minigames para abri-los.
+• Slow-Mo acumulável: guarde seus segundos e use aos poucos.
+• Reflexos de laser mais estáveis em pisos e poças.
+• Novos efeitos sonoros de escadas, água e respingos.
+• Melhorias de desempenho e correções.

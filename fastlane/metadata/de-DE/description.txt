@@ -1,0 +1,27 @@
+In einer Welt, in der die Dunkelheit jedes Photon verschlingt, muss Lumi das Licht zurückbringen – mit echter optischer Physik und einer eigenen 3D-Ray-Tracing-Engine, komplett selbst entwickelt in Metal.
+
+Lumi: Laser Tracer verbindet taktische Action, 3D-Erkundung, Quantenrätsel und Multiplayer zu einem flüssigen Erlebnis mit bis zu 120 FPS dank ProMotion und MetalFX-Upscaling.
+
+HIGHLIGHTS
+
+• Photonenkampf & Spiegelschild
+Wechsle aus der Ego- oder Third-Person-Perspektive zwischen Taschenlampe, Laser und Spiegelschild. Geh in Deckung, aktiviere Slow-Mo und schick feindliche Strahlen direkt zurück zum Absender – auch die Luftlaser der Wächterdrohnen.
+
+• Kampagne mit 15 Wellen & Überlebensmodus
+Entdecke Lumis Ursprung in einem vertonten, filmischen Prolog in 5 Kapiteln, verfügbar in 11 Sprachen. Kämpfe dich durch Wellen von Photophagen, bis du den Vantablack-Kolossgolem besiegst und den Überlebensmodus freischaltest.
+
+• Vernetzte Welt & Echtzeit-Physik
+Erkunde das Große Aquädukt, rausche die 5,6 m lange Wasserrutsche hinunter, meistere Parkour-Strecken, tauche bis auf -11 Meter in das versunkene Reich mit Blasen und Kaustiken und tritt durch das flüssige Portal in die Große Regenbogenhalle. Außerdem kannst du Umgebungslichter und Neonleuchten der Szene anpassen.
+
+• Optische & Quantenrätsel
+Richte durchgehende Photonenstrahlen über Spiegel aus, um den Chrono-Core-Empfänger zu speisen, knacke Quantentruhen mit Minispielen und löse Reflektorraster.
+
+• Lokaler & Game Center Multiplayer (bis zu 8 Spieler)
+Spiele im lokalen Netzwerk oder über Game Center im Koop (mit Wiederbelebung von Teamkameraden), Team gegen Team (1 gegen 1 bis 4 gegen 4) und Lichtduell, dazu 11 integrierte Erfolge.
+
+• Konsolengrafik, TV & erweiterte Steuerung
+- 3D-Ray-Tracing-Engine in Metal in Echtzeit mit räumlichem und temporalem MetalFX.
+- Ausgabe auf externe Displays per AirPlay, HDMI oder USB-C mit 4K-TV-Kinomodus.
+- Volle Unterstützung physischer Controller (MFi, PlayStation und Xbox) und ein komplett anpassbares Touch-HUD.
+- Native Unterstützung für iPhone Duo mit Dual-Screen-Modus und eigenem taktischen Controller.
+- In Echtzeit synthetisierter Chiptune-Soundtrack und Soundeffekte.

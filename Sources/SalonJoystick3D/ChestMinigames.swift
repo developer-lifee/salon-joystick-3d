@@ -212,9 +212,9 @@ struct RainbowMixerPuzzleView: View {
     let onSolved: () -> Void
 
     private static let palette: [(name: String, rgb: SIMD3<Double>)] = [
-        ("MAGENTA", SIMD3(1, 0, 1)), ("AMARILLO", SIMD3(1, 1, 0)), ("CIAN", SIMD3(0, 1, 1)),
-        ("NARANJA", SIMD3(1, 0.5, 0)), ("VIOLETA", SIMD3(0.5, 0, 1)), ("LIMA", SIMD3(0.5, 1, 0)),
-        ("ROSA", SIMD3(1, 0, 0.5)), ("TURQUESA", SIMD3(0, 1, 0.5))
+        (String(localized: "MAGENTA", bundle: .game), SIMD3(1, 0, 1)), (String(localized: "AMARILLO", bundle: .game), SIMD3(1, 1, 0)), (String(localized: "CIAN", bundle: .game), SIMD3(0, 1, 1)),
+        (String(localized: "NARANJA", bundle: .game), SIMD3(1, 0.5, 0)), (String(localized: "VIOLETA", bundle: .game), SIMD3(0.5, 0, 1)), (String(localized: "LIMA", bundle: .game), SIMD3(0.5, 1, 0)),
+        (String(localized: "ROSA", bundle: .game), SIMD3(1, 0, 0.5)), (String(localized: "TURQUESA", bundle: .game), SIMD3(0, 1, 0.5))
     ]
 
     @State private var targets: [(name: String, rgb: SIMD3<Double>)] = Array(palette.shuffled().prefix(3))

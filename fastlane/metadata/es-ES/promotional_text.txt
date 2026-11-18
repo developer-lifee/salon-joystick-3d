@@ -1,0 +1,1 @@
+Nuevo en 2.2: cofres cuánticos con minijuegos, Slow-Mo acumulable y el juego completo en 11 idiomas. Domina la luz con Ray Tracing real a 120 FPS.

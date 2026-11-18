@@ -433,7 +433,7 @@ struct MetalGameView: UIViewRepresentable {
         func showRendererError(_ error: Error, in view: MTKView) {
             let label = UILabel()
             label.translatesAutoresizingMaskIntoConstraints = false
-            label.text = "Metal Ray Tracing no disponible\n\(error.localizedDescription)"
+            label.text = String(localized: "Metal Ray Tracing no disponible\n\(error.localizedDescription)", bundle: .game)
             label.textColor = .white
             label.textAlignment = .center
             label.numberOfLines = 0

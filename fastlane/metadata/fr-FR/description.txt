@@ -1,0 +1,27 @@
+Dans un monde où les ténèbres dévorent chaque photon, Lumi doit rallumer la lumière grâce à une véritable physique optique et à un moteur de Ray Tracing 3D conçu de A à Z avec Metal.
+
+Lumi: Laser Tracer mêle action tactique, exploration 3D, énigmes quantiques et multijoueur dans une expérience fluide jusqu’à 120 FPS, avec ProMotion et la mise à l’échelle MetalFX.
+
+POINTS FORTS
+
+• Combat photonique et Bouclier-miroir
+Passez de la Lampe torche au Laser puis au Bouclier-miroir, en vue à la première ou à la troisième personne. Mettez-vous à couvert, déclenchez le Slow-Mo et renvoyez les tirs ennemis à l’envoyeur, y compris les lasers aériens des Drones Sentinelles.
+
+• Campagne de 15 vagues et mode Survie
+Découvrez les origines de Lumi dans un prologue cinématique narré en 5 chapitres, disponible en 11 langues. Repoussez les vagues de Photophages jusqu’à vaincre le Golem Colosse de Vantablack et débloquer le mode Survie.
+
+• Monde connecté et physique en temps réel
+Explorez le Grand Aqueduc, dévalez le toboggan aquatique de 5,6 m, enchaînez les parcours de parkour, plongez jusqu’à -11 mètres dans le royaume englouti avec bulles et caustiques, puis franchissez le portail liquide vers le Grand Hall Arc-en-ciel. Vous pouvez aussi personnaliser les lumières d’ambiance et les néons du décor.
+
+• Énigmes optiques et quantiques
+Alignez des faisceaux de photons continus d’un miroir à l’autre pour alimenter le récepteur Chrono-Core, ouvrez les coffres quantiques grâce à des mini-jeux et résolvez des grilles de réflecteurs.
+
+• Multijoueur local et Game Center (jusqu’à 8 joueurs)
+Jouez en réseau local ou via Game Center en Coop (avec réanimation des coéquipiers), en Équipes (du 1c1 au 4c4) et en Duel de lumière, avec 11 succès intégrés.
+
+• Graphismes dignes d’une console, TV et commandes avancées
+- Moteur de Ray Tracing 3D Metal en temps réel, avec MetalFX spatial et temporel.
+- Sortie sur écran externe via AirPlay, HDMI ou USB-C, avec mode Cinéma TV 4K.
+- Prise en charge complète des manettes (MFi, PlayStation et Xbox) et HUD tactile entièrement personnalisable.
+- Prise en charge native de l’iPhone Duo, avec mode double écran et manette tactique dédiée.
+- Bande-son chiptune et effets sonores synthétisés en temps réel.

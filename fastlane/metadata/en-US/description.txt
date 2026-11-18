@@ -1,0 +1,27 @@
+In a world where darkness consumes every photon, Lumi must restore the light using real optical physics and a custom 3D Ray Tracing engine built from scratch in Metal.
+
+Lumi: Laser Tracer blends tactical action, 3D exploration, quantum puzzles, and multiplayer into a smooth experience running up to 120 FPS with ProMotion and MetalFX upscaling.
+
+KEY FEATURES
+
+• Photonic Combat & Mirror Shield
+Switch between Flashlight, Laser, and Mirror Shield in first- or third-person view. Use cover, trigger Slow-Mo, and deflect enemy beams right back at them—including aerial lasers from Sentinel Drones.
+
+• 15-Wave Campaign & Survival Mode
+Uncover Lumi’s origin in a 5-chapter narrated cinematic prologue, available in 11 languages. Battle waves of Photophages until you defeat the Vantablack Colossus Golem and unlock Survival Mode.
+
+• Connected World & Real-Time Physics
+Explore the Grand Aqueduct, ride the 5.6m water slide, clear parkour courses, dive down to -11 meters into the sunken realm with bubbles and caustics, and step through the liquid portal into the Rainbow Grand Hall. You can also customize ambient lights and neon fixtures in the scene.
+
+• Optical & Quantum Puzzles
+Align continuous photon beams across mirrors to power the Chrono-Core receiver, crack quantum chests through minigames, and solve reflector grids.
+
+• Local & Game Center Multiplayer (Up to 8 Players)
+Play over local network or Game Center in Co-op (with teammate revives), Team Versus (1v1 up to 4v4), and Light Duel modes, plus 11 integrated achievements.
+
+• Console-Grade Graphics, TV & Advanced Controls
+- Real-time 3D Metal Ray Tracing engine with spatial and temporal MetalFX.
+- External display output via AirPlay, HDMI, or USB-C with 4K TV Cinema mode.
+- Full physical controller support (MFi, PlayStation, and Xbox) and a fully customizable touch HUD.
+- Native iPhone Duo support with dual-screen mode and dedicated tactical controller.
+- Real-time synthesized chiptune soundtrack and sound effects.

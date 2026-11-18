@@ -1,0 +1,1 @@
+New in 2.2: quantum chests with minigames, stackable Slow-Mo, and the full game in 11 languages. Master light with real Ray Tracing at 120 FPS.

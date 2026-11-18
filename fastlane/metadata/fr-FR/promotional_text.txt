@@ -1,0 +1,1 @@
+Nouveau dans la 2.2 : coffres quantiques à mini-jeux, Slow-Mo cumulable et le jeu complet en 11 langues. Maîtrisez la lumière en Ray Tracing réel à 120 FPS.

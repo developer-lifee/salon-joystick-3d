@@ -1,0 +1,6 @@
+• Full game in 11 languages: English, Spanish, Portuguese, French, German, Italian, Hindi, Japanese, Korean, and Chinese (Simplified and Traditional).
+• Quantum chests with 6 minigames to crack them open.
+• Stackable Slow-Mo: bank your seconds and spend them a little at a time.
+• Steadier laser reflections on floors and puddles.
+• New ladder, water, and splash sound effects.
+• Performance improvements and fixes.

@@ -19,3 +19,7 @@ Tools/SalonStudio/*.png
 # App Store Marketing & Screenshot Assets
 AppStoreAssets*/
 AppStoreAssets_v2.0/
+
+# fastlane
+fastlane/report.xml
+fastlane/README.md

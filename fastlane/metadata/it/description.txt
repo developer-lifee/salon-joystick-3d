@@ -1,0 +1,27 @@
+In un mondo dove l’oscurità divora ogni fotone, Lumi deve riportare la luce sfruttando vera fisica ottica e un motore di Ray Tracing 3D creato da zero in Metal.
+
+Lumi: Laser Tracer unisce azione tattica, esplorazione 3D, enigmi quantistici e multigiocatore in un’esperienza fluida fino a 120 FPS con ProMotion e upscaling MetalFX.
+
+CARATTERISTICHE PRINCIPALI
+
+• Combattimento fotonico e Scudo Specchio
+Passa da Torcia a Laser a Scudo Specchio in prima o terza persona. Mettiti al riparo, attiva lo Slow-Mo e rispedisci i raggi nemici al mittente, compresi i laser aerei dei Droni Sentinella.
+
+• Campagna da 15 ondate e modalità Sopravvivenza
+Scopri le origini di Lumi in un prologo cinematografico narrato in 5 capitoli, disponibile in 11 lingue. Affronta ondate di Fotofagi fino a sconfiggere il Golem Colosso di Vantablack e sbloccare la modalità Sopravvivenza.
+
+• Mondo interconnesso e fisica in tempo reale
+Esplora il Grande Acquedotto, lanciati dallo scivolo d’acqua di 5,6 m, supera percorsi di parkour, immergiti fino a -11 metri nel regno sommerso tra bolle e caustiche e attraversa il portale liquido fino alla Grande Sala Arcobaleno. Puoi anche personalizzare le luci ambientali e i neon della scena.
+
+• Enigmi ottici e quantistici
+Allinea fasci di fotoni continui tra gli specchi per alimentare il ricevitore Chrono-Core, scassina i forzieri quantici con i minigiochi e risolvi le griglie di riflettori.
+
+• Multigiocatore locale e Game Center (fino a 8 giocatori)
+Gioca in rete locale o tramite Game Center in Cooperativa (con rianimazione dei compagni), Squadre contro (da 1v1 a 4v4) e Duello di Luce, con 11 obiettivi integrati.
+
+• Grafica da console, TV e controlli avanzati
+- Motore di Ray Tracing 3D in Metal in tempo reale con MetalFX spaziale e temporale.
+- Uscita su schermo esterno via AirPlay, HDMI o USB-C con modalità Cinema TV 4K.
+- Supporto completo ai controller fisici (MFi, PlayStation e Xbox) e HUD touch completamente personalizzabile.
+- Supporto nativo per iPhone Duo con modalità doppio schermo e controller tattico dedicato.
+- Colonna sonora chiptune ed effetti sonori sintetizzati in tempo reale.

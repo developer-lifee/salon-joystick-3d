@@ -10,9 +10,9 @@ enum LocalMatchMode: String, Codable, CaseIterable, Identifiable {
     var id: Self { self }
     var label: String {
         switch self {
-        case .cooperative: "Cooperativo (Escuadrón)"
-        case .versus: "Versus / Equipos"
-        case .lightBattle: "Duelo de Luces"
+        case .cooperative: String(localized: "Cooperativo (Escuadrón)", bundle: .game)
+        case .versus: String(localized: "Versus / Equipos", bundle: .game)
+        case .lightBattle: String(localized: "Duelo de Luces", bundle: .game)
         }
     }
 }
@@ -27,10 +27,10 @@ enum MatchTeamSize: Int, Codable, CaseIterable, Identifiable {
     var maxPlayers: Int { rawValue }
     var label: String {
         switch self {
-        case .duel1v1: "1 vs 1 (Hasta 2)"
-        case .squad2v2: "2 vs 2 (Hasta 4)"
-        case .squad3v3: "3 vs 3 (Hasta 6)"
-        case .battle4v4: "4 vs 4 (Hasta 8)"
+        case .duel1v1: String(localized: "1 vs 1 (Hasta 2)", bundle: .game)
+        case .squad2v2: String(localized: "2 vs 2 (Hasta 4)", bundle: .game)
+        case .squad3v3: String(localized: "3 vs 3 (Hasta 6)", bundle: .game)
+        case .battle4v4: String(localized: "4 vs 4 (Hasta 8)", bundle: .game)
         }
     }
     var shortLabel: String {
@@ -51,16 +51,16 @@ enum DuoScreenMode: Int, Codable, CaseIterable, Identifiable {
     var id: Self { self }
     var label: String {
         switch self {
-        case .off: "Pantalla Estándar (1 Vista)"
-        case .tacticalButtons: "iPhone Duo: 3D Limpio + Mando Táctico"
-        case .squadCamera: "iPhone Duo: Doble Cámara de Escuadra"
+        case .off: String(localized: "Pantalla Estándar (1 Vista)", bundle: .game)
+        case .tacticalButtons: String(localized: "iPhone Duo: 3D Limpio + Mando Táctico", bundle: .game)
+        case .squadCamera: String(localized: "iPhone Duo: Doble Cámara de Escuadra", bundle: .game)
         }
     }
     var shortLabel: String {
         switch self {
-        case .off: "Estándar"
-        case .tacticalButtons: "Duo: Controles"
-        case .squadCamera: "Duo: Cámara Escuadra"
+        case .off: String(localized: "Estándar", bundle: .game)
+        case .tacticalButtons: String(localized: "Duo: Controles", bundle: .game)
+        case .squadCamera: String(localized: "Duo: Cámara Escuadra", bundle: .game)
         }
     }
 }
@@ -167,8 +167,8 @@ enum LocalDeviceRole: String, Codable, CaseIterable, Identifiable {
     var id: Self { self }
     var label: String {
         switch self {
-        case .full3DRender: "Renderizado 3D Completo"
-        case .remoteController: "Control Remoto Táctico (Segunda Pantalla)"
+        case .full3DRender: String(localized: "Renderizado 3D Completo", bundle: .game)
+        case .remoteController: String(localized: "Control Remoto Táctico (Segunda Pantalla)", bundle: .game)
         }
     }
 }
@@ -180,7 +180,7 @@ final class LocalMultiplayerSession: NSObject, ObservableObject {
     @Published private(set) var isConnected = false
     @Published private(set) var peers: [MCPeerID] = []
     @Published private(set) var discoveredPeers: [MCPeerID] = []
-    @Published private(set) var statusMessage: String = "Listo para enlazar"
+    @Published private(set) var statusMessage: String = String(localized: "Listo para enlazar", bundle: .game)
     @Published var mode: LocalMatchMode = .cooperative
     @Published var teamSize: MatchTeamSize = .battle4v4
     @Published var role: LocalDeviceRole = .full3DRender
@@ -245,7 +245,7 @@ final class LocalMultiplayerSession: NSObject, ObservableObject {
         lastError = nil
         isHosting = true
         isSearching = false
-        statusMessage = "Sala creada por \(localPeer.displayName). Esperando jugador..."
+        statusMessage = String(localized: "Sala creada por \(localPeer.displayName). Esperando jugador...", bundle: .game)
 
         let adv = MCNearbyServiceAdvertiser(
             peer: localPeer,
@@ -269,7 +269,7 @@ final class LocalMultiplayerSession: NSObject, ObservableObject {
         isHosting = false
         isSearching = true
         discoveredPeers = []
-        statusMessage = "Buscando salas cercanas de Lumi: Laser Tracer..."
+        statusMessage = String(localized: "Buscando salas cercanas de Lumi: Laser Tracer...", bundle: .game)
 
         let brw = MCNearbyServiceBrowser(peer: localPeer, serviceType: serviceType)
         brw.delegate = self
@@ -288,7 +288,7 @@ final class LocalMultiplayerSession: NSObject, ObservableObject {
     }
 
     func invitePeer(_ peer: MCPeerID) {
-        statusMessage = "Conectando con \(peer.displayName)..."
+        statusMessage = String(localized: "Conectando con \(peer.displayName)...", bundle: .game)
         browser?.invitePeer(peer, to: session, withContext: nil, timeout: 15)
     }
 
@@ -337,7 +337,7 @@ extension LocalMultiplayerSession: MCSessionDelegate {
             switch state {
             case .connected:
                 let totalPlayers = session.connectedPeers.count + 1
-                self.statusMessage = "¡Sala activa (\(totalPlayers)/\(self.teamSize.maxPlayers) jugadores) • Último: \(peerID.displayName)!"
+                self.statusMessage = String(localized: "¡Sala activa (\(totalPlayers)/\(self.teamSize.maxPlayers) jugadores) • Último: \(peerID.displayName)!", bundle: .game)
                 // Solo detener el buscador si ya alcanzamos el cupo máximo elegido; si hay menos (ej. 5 de 8), sigue abierto o puedes iniciar ya
                 if totalPlayers >= self.teamSize.maxPlayers {
                     self.isHosting = false
@@ -348,11 +348,11 @@ extension LocalMultiplayerSession: MCSessionDelegate {
                     self.onConnected?()
                 }
             case .connecting:
-                self.statusMessage = "Enlazando con \(peerID.displayName)..."
+                self.statusMessage = String(localized: "Enlazando con \(peerID.displayName)...", bundle: .game)
             case .notConnected:
                 self.onPeerDisconnected?(peerID)
                 if session.connectedPeers.isEmpty {
-                    self.statusMessage = "Jugador desconectado"
+                    self.statusMessage = String(localized: "Jugador desconectado", bundle: .game)
                 }
             @unknown default:
                 break
@@ -402,7 +402,7 @@ extension LocalMultiplayerSession: MCNearbyServiceAdvertiserDelegate {
         invitationHandler: @escaping (Bool, MCSession?) -> Void
     ) {
         Task { @MainActor in
-            self.statusMessage = "Aceptando invitación de \(peerID.displayName)..."
+            self.statusMessage = String(localized: "Aceptando invitación de \(peerID.displayName)...", bundle: .game)
             invitationHandler(true, self.session)
         }
     }
@@ -426,7 +426,7 @@ extension LocalMultiplayerSession: MCNearbyServiceBrowserDelegate {
             if !self.discoveredPeers.contains(peerID) {
                 self.discoveredPeers.append(peerID)
             }
-            self.statusMessage = "Sala encontrada: \(peerID.displayName). Enlazando..."
+            self.statusMessage = String(localized: "Sala encontrada: \(peerID.displayName). Enlazando...", bundle: .game)
             browser.invitePeer(peerID, to: self.session, withContext: nil, timeout: 15)
         }
     }

@@ -3182,18 +3182,18 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             let label: String
             if heldTool == .laser {
                 if laserBattery <= 0.01 {
-                    label = "⚠️ Batería láser agotada"
+                    label = String(localized: "⚠️ Batería láser agotada", bundle: .game)
                 } else {
-                    label = String(format: "Batería Láser %d%%", Int((laserBattery * 100).rounded()))
+                    label = String(localized: "Batería Láser \(Int((laserBattery * 100).rounded()))%", bundle: .game)
                 }
             } else if heldTool == .mirror {
                 if mirrorOverheated {
-                    label = String(format: "🔥 SOBRECALENTADO (Enfriando %d%%)", Int((mirrorHeat * 100).rounded()))
+                    label = String(localized: "🔥 SOBRECALENTADO (Enfriando \(Int((mirrorHeat * 100).rounded()))%)", bundle: .game)
                 } else {
-                    label = String(format: "Calor Espejo %d%%", Int((mirrorHeat * 100).rounded()))
+                    label = String(localized: "Calor Espejo \(Int((mirrorHeat * 100).rounded()))%", bundle: .game)
                 }
             } else if heldTool == .flashlight {
-                label = String(format: "Batería Linterna %d%%", Int((flashlightBattery * 100).rounded()))
+                label = String(localized: "Batería Linterna \(Int((flashlightBattery * 100).rounded()))%", bundle: .game)
             } else {
                 label = ""
             }

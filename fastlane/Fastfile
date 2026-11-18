@@ -1,0 +1,23 @@
+default_platform(:ios)
+
+platform :ios do
+  def asc_key
+    app_store_connect_api_key(
+      key_id: "QS6LLD6VU8",
+      issuer_id: "ef0527fa-b094-4b06-a8b4-34f680661a94",
+      key_filepath: File.expand_path("~/.appstoreconnect/private_keys/AuthKey_QS6LLD6VU8.p8")
+    )
+  end
+
+  desc "Descarga la ficha actual de App Store Connect"
+  lane :pull_metadata do
+    asc_key
+    sh("cd .. && fastlane deliver download_metadata --metadata_path fastlane/metadata --force --use_live_version false") rescue nil
+  end
+
+  desc "Sube textos de la ficha 2.2 en todos los idiomas"
+  lane :push_metadata do
+    asc_key
+    deliver(skip_binary_upload: true, skip_screenshots: true, force: true, submit_for_review: false, run_precheck_before_submit: false)
+  end
+end

@@ -20,7 +20,7 @@ extension UIApplication {
 @MainActor
 final class GameCenterManager: NSObject, ObservableObject {
     @Published private(set) var isAuthenticated = false
-    @Published private(set) var localPlayerAlias = "No autenticado"
+    @Published private(set) var localPlayerAlias = String(localized: "No autenticado", bundle: .game)
     @Published private(set) var isInMatch = false
     @Published private(set) var connectedPlayerNames: [String] = []
     @Published var lastError: String?
@@ -36,78 +36,78 @@ final class GameCenterManager: NSObject, ObservableObject {
     static let defaultAchievements: [GameAchievement] = [
         GameAchievement(
             id: "achievement_mirror_kill",
-            title: "Reflejo Mortal",
-            description: "Elimina a un enemigo devolviéndole su propio rayo con el Escudo Espejo.",
+            title: String(localized: "Reflejo Mortal", bundle: .game),
+            description: String(localized: "Elimina a un enemigo devolviéndole su propio rayo con el Escudo Espejo.", bundle: .game),
             icon: "shield.righthalf.filled",
             points: 15
         ),
         GameAchievement(
             id: "achievement_coop_revive",
-            title: "Paramédico de Combate",
-            description: "Revive a un compañero caído inflando su plasta con la Bomba de Aire.",
+            title: String(localized: "Paramédico de Combate", bundle: .game),
+            description: String(localized: "Revive a un compañero caído inflando su plasta con la Bomba de Aire.", bundle: .game),
             icon: "wind",
             points: 20
         ),
         GameAchievement(
             id: "achievement_water_slide",
-            title: "Acrobacia Acuática",
-            description: "Lánzate a toda velocidad por el gran tobogán de 5.6m y cae de lleno a la piscina.",
+            title: String(localized: "Acrobacia Acuática", bundle: .game),
+            description: String(localized: "Lánzate a toda velocidad por el gran tobogán de 5.6m y cae de lleno a la piscina.", bundle: .game),
             icon: "figure.pool.swim",
             points: 10
         ),
         GameAchievement(
             id: "achievement_mirror_world",
-            title: "Al Otro Lado del Espejo",
-            description: "Alcanza 3,000 puntos y cruza el portal líquido hacia el Gran Salón Arcoíris.",
+            title: String(localized: "Al Otro Lado del Espejo", bundle: .game),
+            description: String(localized: "Alcanza 3,000 puntos y cruza el portal líquido hacia el Gran Salón Arcoíris.", bundle: .game),
             icon: "sparkles",
             points: 25
         ),
         GameAchievement(
             id: "achievement_colossus_defeat",
-            title: "Cazador de Sombras",
-            description: "Sobrevive a las oleadas y destruye al Gólem Colosal de Vantablack.",
+            title: String(localized: "Cazador de Sombras", bundle: .game),
+            description: String(localized: "Sobrevive a las oleadas y destruye al Gólem Colosal de Vantablack.", bundle: .game),
             icon: "crown.fill",
             points: 30
         ),
         GameAchievement(
             id: "achievement_deep_dive",
-            title: "Explorador Abisal",
-            description: "Bucea en la fosa profunda de la piscina (-11 m) y alcanza el reino sumergido.",
+            title: String(localized: "Explorador Abisal", bundle: .game),
+            description: String(localized: "Bucea en la fosa profunda de la piscina (-11 m) y alcanza el reino sumergido.", bundle: .game),
             icon: "arrow.down.to.line.compact",
             points: 15
         ),
         GameAchievement(
             id: "achievement_efficient_battery",
-            title: "Batería Eficiente",
-            description: "Consigue una racha de 3 bajas con el láser antes de que la batería se agote.",
+            title: String(localized: "Batería Eficiente", bundle: .game),
+            description: String(localized: "Consigue una racha de 3 bajas con el láser antes de que la batería se agote.", bundle: .game),
             icon: "bolt.batteryblock.fill",
             points: 20
         ),
         GameAchievement(
             id: "achievement_lumina_rescued",
-            title: "Salvador de Lumina",
-            description: "Supera la Oleada 15, rescata a Lumina y completa la campaña al 100%.",
+            title: String(localized: "Salvador de Lumina", bundle: .game),
+            description: String(localized: "Supera la Oleada 15, rescata a Lumina y completa la campaña al 100%.", bundle: .game),
             icon: "crown.fill",
             points: 100
         ),
         GameAchievement(
             id: "achievement_quantum_puzzle",
-            title: "Maestro de la Refracción",
-            description: "Alinea un haz continuo de fotones entre espejos para activar el receptor del Chrono-Core.",
+            title: String(localized: "Maestro de la Refracción", bundle: .game),
+            description: String(localized: "Alinea un haz continuo de fotones entre espejos para activar el receptor del Chrono-Core.", bundle: .game),
             icon: "clock.arrow.circlepath",
             points: 35
         ),
         GameAchievement(
             id: "achievement_drone_deflection",
-            title: "Desvío Estratosférico",
-            description: "Inclina el Escudo Espejo hacia el cielo y pulveriza a un Drone Centinela con su propio láser aéreo.",
+            title: String(localized: "Desvío Estratosférico", bundle: .game),
+            description: String(localized: "Inclina el Escudo Espejo hacia el cielo y pulveriza a un Drone Centinela con su propio láser aéreo.", bundle: .game),
             icon: "airplane.departure",
             points: 25
         ),
         GameAchievement(
             id: "achievement_photonic_overcharge",
-            title: "Saturación Fotónica Suprema",
-            description: "Mantén activas las 4 luminarias del santuario al 100% durante una oleada avanzada (Oleada 10+).",
+            title: String(localized: "Saturación Fotónica Suprema", bundle: .game),
+            description: String(localized: "Mantén activas las 4 luminarias del santuario al 100% durante una oleada avanzada (Oleada 10+).", bundle: .game),
             icon: "lightbulb.max.fill",
             points: 30
         )
@@ -215,7 +215,7 @@ final class GameCenterManager: NSObject, ObservableObject {
                     if let error {
                         self.lastError = error.localizedDescription
                     } else {
-                        self.lastError = "Para jugar por Internet, activa Game Center en los Ajustes de tu iPhone/iPad."
+                        self.lastError = String(localized: "Para jugar por Internet, activa Game Center en los Ajustes de tu iPhone/iPad.", bundle: .game)
                     }
                 }
             }
@@ -228,7 +228,7 @@ final class GameCenterManager: NSObject, ObservableObject {
         let localPlayer = GKLocalPlayer.local
         guard localPlayer.isAuthenticated else {
             self.isAuthenticated = false
-            self.lastError = "Debes iniciar sesión en Game Center (Ajustes de iOS -> Game Center)."
+            self.lastError = String(localized: "Debes iniciar sesión en Game Center (Ajustes de iOS -> Game Center).", bundle: .game)
             triggerGameCenterLogin()
             return
         }
@@ -238,7 +238,7 @@ final class GameCenterManager: NSObject, ObservableObject {
         request.minPlayers = 2
         request.maxPlayers = clampedMax
         request.defaultNumberOfPlayers = clampedMax
-        request.inviteMessage = "¡Únete a mi escuadrón en Lumi: Laser Tracer (hasta \(clampedMax) jugadores)!"
+        request.inviteMessage = String(localized: "¡Únete a mi escuadrón en Lumi: Laser Tracer (hasta \(clampedMax) jugadores)!", bundle: .game)
 
         guard let vc = GKMatchmakerViewController(matchRequest: request) else { return }
         let coordinator = GameCenterMatchmakerCoordinator(gameCenter: self)
@@ -260,7 +260,7 @@ final class GameCenterManager: NSObject, ObservableObject {
         self.activeMatch = match
         self.isInMatch = true
         let names = match.players.map { $0.displayName.isEmpty ? $0.alias : $0.displayName }
-        self.connectedPlayerNames = names.isEmpty ? ["Jugador Online"] : names
+        self.connectedPlayerNames = names.isEmpty ? [String(localized: "Jugador Online", bundle: .game)] : names
         self.showsMatchmakerSheet = false
         match.delegate = self
 

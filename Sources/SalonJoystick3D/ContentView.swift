@@ -30,10 +30,10 @@ enum GameHeldTool: Int, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .none: "Guardar herramienta"
-        case .flashlight: "Linterna"
-        case .laser: "Láser"
-        case .mirror: "Espejo defensivo"
+        case .none: String(localized: "Guardar herramienta", bundle: .game)
+        case .flashlight: String(localized: "Linterna", bundle: .game)
+        case .laser: String(localized: "Láser", bundle: .game)
+        case .mirror: String(localized: "Espejo defensivo", bundle: .game)
         }
     }
 }
@@ -54,11 +54,43 @@ enum GameLightFixture: Int, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .post: "Poste"
-        case .piscinaNeon: "Neón PISCINA"
-        case .sheeritNeon: "Neón SHEERIT"
-        case .poolStrips: "Borde de piscina"
+        case .post: String(localized: "Poste", bundle: .game)
+        case .piscinaNeon: String(localized: "Neón PISCINA", bundle: .game)
+        case .sheeritNeon: String(localized: "Neón SHEERIT", bundle: .game)
+        case .poolStrips: String(localized: "Borde de piscina", bundle: .game)
         }
+    }
+}
+
+/// 🌐 Idioma de la interfaz: sigue al iPhone, o al idioma elegido dentro del juego (Ajustes → Idioma).
+enum GameLanguage {
+    static let supported = ["es", "en", "pt", "fr", "de", "it", "hi", "ja", "zh", "ko"]
+
+    static var preference: String {
+        UserDefaults.standard.string(forKey: "gameLanguagePreference") ?? "auto"
+    }
+
+    /// Carpeta .lproj del idioma elegido a mano (nil = automático por iOS).
+    static func lprojName(for code: String) -> String {
+        switch code {
+        case "zh": return "zh-Hans"
+        default: return code
+        }
+    }
+
+    static func locale(for preference: String) -> Locale {
+        preference == "auto" ? Locale.current : Locale(identifier: lprojName(for: preference))
+    }
+}
+
+extension Bundle {
+    /// Bundle de traducciones que respeta el idioma elegido en el juego.
+    static var game: Bundle {
+        let pref = GameLanguage.preference
+        guard pref != "auto",
+              let path = Bundle.main.path(forResource: GameLanguage.lprojName(for: pref), ofType: "lproj"),
+              let bundle = Bundle(path: path) else { return .main }
+        return bundle
     }
 }
 
@@ -228,11 +260,11 @@ enum GameRenderResolution: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .ultraLight: "Ultra Ahorro (0,55x)"
-        case .light: "Ligera (0,75x)"
-        case .balanced: "Equilibrada (1x)"
-        case .high: "Retina Pro (1,5x)"
-        case .ultra4K: "Cine 4K TV / Máxima (2,2x)"
+        case .ultraLight: String(localized: "Ultra Ahorro (0,55x)", bundle: .game)
+        case .light: String(localized: "Ligera (0,75x)", bundle: .game)
+        case .balanced: String(localized: "Equilibrada (1x)", bundle: .game)
+        case .high: String(localized: "Retina Pro (1,5x)", bundle: .game)
+        case .ultra4K: String(localized: "Cine 4K TV / Máxima (2,2x)", bundle: .game)
         }
     }
 }
@@ -241,8 +273,16 @@ struct ContentView: View {
     @StateObject private var model = GameModel()
     @State private var dimmerFixture: GameLightFixture?
     @State private var isHUDBarMinimized: Bool = false
+    @AppStorage("gameLanguagePreference") private var languagePreference: String = "auto"
 
     var body: some View {
+        localizedBody
+            .environment(\.locale, GameLanguage.locale(for: languagePreference))
+            .id(languagePreference)
+    }
+
+    @ViewBuilder
+    private var localizedBody: some View {
         if model.multiplayer.isConnected && model.multiplayer.role == .remoteController {
             TacticalRemoteControllerView(model: model)
         } else if model.duoScreenMode == .tacticalButtons && model.gameState == .playing {
@@ -388,7 +428,7 @@ struct ContentView: View {
                                         .font(.system(size: 20, weight: .bold))
                                         .foregroundStyle(.white.opacity(0.4))
                                     VStack(spacing: 2) {
-                                        Text(model.remotePlayerName.isEmpty ? "RIVAL" : model.remotePlayerName.uppercased())
+                                        Text(model.remotePlayerName.isEmpty ? String(localized: "RIVAL", bundle: .game) : model.remotePlayerName.uppercased())
                                             .font(.system(size: 11, weight: .black, design: .monospaced))
                                             .foregroundStyle(.red)
                                         Text("\(model.versusRemoteWins)")
@@ -554,7 +594,7 @@ struct ContentView: View {
                 .modifier(HUDDraggableModifier(
                     isEditing: model.isEditingHUDLayout,
                     isSelected: model.selectedHUDGroup == 10,
-                    label: "❤️ SALUD / ESCUDO",
+                    label: String(localized: "❤️ SALUD / ESCUDO", bundle: .game),
                     offsetX: $model.hudHealthX,
                     offsetY: $model.hudHealthY,
                     scale: model.hudHealthScale,
@@ -1193,7 +1233,7 @@ struct ContentView: View {
                     .modifier(HUDDraggableModifier(
                         isEditing: model.isEditingHUDLayout,
                         isSelected: model.selectedHUDGroup == 0,
-                        label: "🕹️ JOYSTICK",
+                        label: String(localized: "🕹️ JOYSTICK", bundle: .game),
                         offsetX: $model.hudJoystickX,
                         offsetY: $model.hudJoystickY,
                         scale: model.hudJoystickScale,
@@ -1212,7 +1252,7 @@ struct ContentView: View {
                     .modifier(HUDDraggableModifier(
                         isEditing: model.isEditingHUDLayout,
                         isSelected: model.selectedHUDGroup == 8,
-                        label: "🗺️ RADAR",
+                        label: String(localized: "🗺️ RADAR", bundle: .game),
                         offsetX: $model.hudMinimapX,
                         offsetY: $model.hudMinimapY,
                         scale: model.hudMinimapScale,
@@ -1255,7 +1295,7 @@ struct ContentView: View {
                             .modifier(HUDDraggableModifier(
                                 isEditing: model.isEditingHUDLayout,
                                 isSelected: model.selectedHUDGroup == 5,
-                                label: "🎯 ACCIÓN",
+                                label: String(localized: "🎯 ACCIÓN", bundle: .game),
                                 offsetX: $model.hudActionX,
                                 offsetY: $model.hudActionY,
                                 scale: model.hudActionScale,
@@ -1268,7 +1308,7 @@ struct ContentView: View {
                             .modifier(HUDDraggableModifier(
                                 isEditing: model.isEditingHUDLayout,
                                 isSelected: model.selectedHUDGroup == 6,
-                                label: "⏳ SLOW-MO",
+                                label: String(localized: "⏳ SLOW-MO", bundle: .game),
                                 offsetX: $model.hudSlowMoX,
                                 offsetY: $model.hudSlowMoY,
                                 scale: model.hudSlowMoScale,
@@ -1281,7 +1321,7 @@ struct ContentView: View {
                             .modifier(HUDDraggableModifier(
                                 isEditing: model.isEditingHUDLayout,
                                 isSelected: model.selectedHUDGroup == 7,
-                                label: "⚡ WARP",
+                                label: String(localized: "⚡ WARP", bundle: .game),
                                 offsetX: $model.hudWarpX,
                                 offsetY: $model.hudWarpY,
                                 scale: model.hudWarpScale,
@@ -1342,7 +1382,7 @@ struct ContentView: View {
                             .modifier(HUDDraggableModifier(
                                 isEditing: model.isEditingHUDLayout,
                                 isSelected: model.selectedHUDGroup == 1,
-                                label: "🔦 LINTERNA",
+                                label: String(localized: "🔦 LINTERNA", bundle: .game),
                                 offsetX: $model.hudFlashlightX,
                                 offsetY: $model.hudFlashlightY,
                                 scale: model.hudFlashlightScale,
@@ -1355,7 +1395,7 @@ struct ContentView: View {
                             .modifier(HUDDraggableModifier(
                                 isEditing: model.isEditingHUDLayout,
                                 isSelected: model.selectedHUDGroup == 2,
-                                label: "⚡ LÁSER",
+                                label: String(localized: "⚡ LÁSER", bundle: .game),
                                 offsetX: $model.hudLaserX,
                                 offsetY: $model.hudLaserY,
                                 scale: model.hudLaserScale,
@@ -1368,7 +1408,7 @@ struct ContentView: View {
                             .modifier(HUDDraggableModifier(
                                 isEditing: model.isEditingHUDLayout,
                                 isSelected: model.selectedHUDGroup == 3,
-                                label: "🛡️ ESCUDO",
+                                label: String(localized: "🛡️ ESCUDO", bundle: .game),
                                 offsetX: $model.hudShieldX,
                                 offsetY: $model.hudShieldY,
                                 scale: model.hudShieldScale,
@@ -1381,7 +1421,7 @@ struct ContentView: View {
                             .modifier(HUDDraggableModifier(
                                 isEditing: model.isEditingHUDLayout,
                                 isSelected: model.selectedHUDGroup == 4,
-                                label: "⬆️ SALTAR",
+                                label: String(localized: "⬆️ SALTAR", bundle: .game),
                                 offsetX: $model.hudJumpX,
                                 offsetY: $model.hudJumpY,
                                 scale: model.hudJumpScale,
@@ -1485,7 +1525,7 @@ struct ContentView: View {
             .modifier(HUDDraggableModifier(
                 isEditing: model.isEditingHUDLayout,
                 isSelected: model.selectedHUDGroup == 9,
-                label: "⚙️ MENÚ / PAUSA",
+                label: String(localized: "⚙️ MENÚ / PAUSA", bundle: .game),
                 offsetX: $model.hudMenuX,
                 offsetY: $model.hudMenuY,
                 scale: model.hudMenuScale,
@@ -1680,17 +1720,17 @@ struct ContentView: View {
                             }
 
                             let groupNames = [
-                                "🕹️ Joystick",
-                                "🔦 Linterna",
-                                "⚡ Láser",
-                                "🛡️ Escudo",
-                                "⬆️ Saltar",
-                                "🎯 Acción",
-                                "⏳ Slow-Mo",
-                                "⚡ Warp",
-                                "🗺️ Radar",
-                                "⚙️ Menú",
-                                "❤️ Salud"
+                                String(localized: "🕹️ Joystick", bundle: .game),
+                                String(localized: "🔦 Linterna", bundle: .game),
+                                String(localized: "⚡ Láser", bundle: .game),
+                                String(localized: "🛡️ Escudo", bundle: .game),
+                                String(localized: "⬆️ Saltar", bundle: .game),
+                                String(localized: "🎯 Acción", bundle: .game),
+                                String(localized: "⏳ Slow-Mo", bundle: .game),
+                                String(localized: "⚡ Warp", bundle: .game),
+                                String(localized: "🗺️ Radar", bundle: .game),
+                                String(localized: "⚙️ Menú", bundle: .game),
+                                String(localized: "❤️ Salud", bundle: .game)
                             ]
 
                             ScrollView(.horizontal, showsIndicators: false) {
@@ -1970,19 +2010,19 @@ final class GameModel: ObservableObject {
 
     static let lumiBodyPalette: [(name: String, rgb: SIMD3<Float>, color: Color)] = [
         ("Esmeralda", SIMD3<Float>(0.03, 0.88, 0.10), Color(red: 0.05, green: 0.88, blue: 0.15)),
-        ("Cian Cuántico", SIMD3<Float>(0.02, 0.78, 0.96), Color(red: 0.02, green: 0.78, blue: 0.96)),
-        ("Oro Solar", SIMD3<Float>(0.98, 0.76, 0.06), Color(red: 0.98, green: 0.76, blue: 0.06)),
-        ("Magenta Neón", SIMD3<Float>(0.94, 0.12, 0.78), Color(red: 0.94, green: 0.12, blue: 0.78)),
-        ("Rubí Plasma", SIMD3<Float>(0.96, 0.10, 0.22), Color(red: 0.96, green: 0.10, blue: 0.22)),
-        ("Violeta Galaxia", SIMD3<Float>(0.55, 0.18, 0.98), Color(red: 0.55, green: 0.18, blue: 0.98))
+        (String(localized: "Cian Cuántico", bundle: .game), SIMD3<Float>(0.02, 0.78, 0.96), Color(red: 0.02, green: 0.78, blue: 0.96)),
+        (String(localized: "Oro Solar", bundle: .game), SIMD3<Float>(0.98, 0.76, 0.06), Color(red: 0.98, green: 0.76, blue: 0.06)),
+        (String(localized: "Magenta Neón", bundle: .game), SIMD3<Float>(0.94, 0.12, 0.78), Color(red: 0.94, green: 0.12, blue: 0.78)),
+        (String(localized: "Rubí Plasma", bundle: .game), SIMD3<Float>(0.96, 0.10, 0.22), Color(red: 0.96, green: 0.10, blue: 0.22)),
+        (String(localized: "Violeta Galaxia", bundle: .game), SIMD3<Float>(0.55, 0.18, 0.98), Color(red: 0.55, green: 0.18, blue: 0.98))
     ]
 
     static let lumiCrestPalette: [(name: String, rgb: SIMD3<Float>, color: Color)] = [
-        ("Lima Neón", SIMD3<Float>(0.35, 1.00, 0.45), Color(red: 0.35, green: 1.00, blue: 0.45)),
-        ("Oro Estelar", SIMD3<Float>(1.00, 0.86, 0.18), Color(red: 1.00, green: 0.86, blue: 0.18)),
-        ("Cian Eléctrico", SIMD3<Float>(0.12, 0.95, 1.00), Color(red: 0.12, green: 0.95, blue: 1.00)),
-        ("Coral Fuego", SIMD3<Float>(1.00, 0.28, 0.42), Color(red: 1.00, green: 0.28, blue: 0.42)),
-        ("Violeta Luz", SIMD3<Float>(0.85, 0.32, 1.00), Color(red: 0.85, green: 0.32, blue: 1.00))
+        (String(localized: "Lima Neón", bundle: .game), SIMD3<Float>(0.35, 1.00, 0.45), Color(red: 0.35, green: 1.00, blue: 0.45)),
+        (String(localized: "Oro Estelar", bundle: .game), SIMD3<Float>(1.00, 0.86, 0.18), Color(red: 1.00, green: 0.86, blue: 0.18)),
+        (String(localized: "Cian Eléctrico", bundle: .game), SIMD3<Float>(0.12, 0.95, 1.00), Color(red: 0.12, green: 0.95, blue: 1.00)),
+        (String(localized: "Coral Fuego", bundle: .game), SIMD3<Float>(1.00, 0.28, 0.42), Color(red: 1.00, green: 0.28, blue: 0.42)),
+        (String(localized: "Violeta Luz", bundle: .game), SIMD3<Float>(0.85, 0.32, 1.00), Color(red: 0.85, green: 0.32, blue: 1.00))
     ]
 
     var lumiBodyRGB: SIMD3<Float> {
@@ -2009,8 +2049,8 @@ final class GameModel: ObservableObject {
         }
         withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) {
             chestRewardBannerText = unlockedSlowMo
-                ? "💎 ¡COFRE #\(chestID + 1) ABIERTO! +\(points) PTS · +35 HP · +25 ESCUDO · ⚡ SLOW-MO"
-                : "💎 ¡COFRE #\(chestID + 1) ABIERTO! +\(points) PTS · +35 HP · +25 ESCUDO"
+                ? String(localized: "💎 ¡COFRE #\(chestID + 1) ABIERTO! +\(points) PTS · +35 HP · +25 ESCUDO · ⚡ SLOW-MO", bundle: .game)
+                : String(localized: "💎 ¡COFRE #\(chestID + 1) ABIERTO! +\(points) PTS · +35 HP · +25 ESCUDO", bundle: .game)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
             withAnimation {
@@ -2030,8 +2070,8 @@ final class GameModel: ObservableObject {
         }
         withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) {
             chestRewardBannerText = unlockedSlowMo
-                ? "💎 ¡COFRE #\(chestID + 1) ABIERTO! +\(pts) PTS · +35 HP · +25 ESCUDO · ⚡ SLOW-MO"
-                : "💎 ¡COFRE #\(chestID + 1) ABIERTO! +\(pts) PTS · +35 HP · +25 ESCUDO"
+                ? String(localized: "💎 ¡COFRE #\(chestID + 1) ABIERTO! +\(pts) PTS · +35 HP · +25 ESCUDO · ⚡ SLOW-MO", bundle: .game)
+                : String(localized: "💎 ¡COFRE #\(chestID + 1) ABIERTO! +\(pts) PTS · +35 HP · +25 ESCUDO", bundle: .game)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
             withAnimation {
@@ -2095,7 +2135,7 @@ final class GameModel: ObservableObject {
         }
         for preferred in Locale.preferredLanguages {
             let code = String(preferred.prefix(2)).lowercased()
-            if ["es", "en", "pt", "fr", "ja", "de", "hi", "it", "zh", "ko"].contains(code) {
+            if GameLanguage.supported.contains(code) {
                 return code
             }
         }
@@ -2437,7 +2477,7 @@ final class GameModel: ObservableObject {
         slowMoReserve = min(Self.slowMoMaxReserve, slowMoReserve + Double(count) * Self.slowMoSecondsPerMilestone)
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) {
-            chestRewardBannerText = "⏳ +\(Int(Self.slowMoSecondsPerMilestone) * count) s DE SLOW-MO (\(reason)) · Reserva: \(Int(self.slowMoReserve.rounded(.up))) s"
+            chestRewardBannerText = String(localized: "⏳ +\(Int(Self.slowMoSecondsPerMilestone) * count) s DE SLOW-MO (\(reason)) · Reserva: \(Int(self.slowMoReserve.rounded(.up))) s", bundle: .game)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in
             withAnimation {
@@ -2706,7 +2746,7 @@ final class GameModel: ObservableObject {
     var activePeerDisplayName: String {
         let count = connectedPlayersCount
         if count > 2 {
-            return "\(count) Jugadores (\(multiplayer.teamSize.shortLabel))"
+            return String(localized: "\(count) Jugadores (\(multiplayer.teamSize.shortLabel))", bundle: .game)
         }
         if multiplayer.isConnected, let localPeer = multiplayer.peers.first?.displayName {
             return localPeer
@@ -2714,7 +2754,7 @@ final class GameModel: ObservableObject {
         if gameCenter.isInMatch, let gcPeer = gameCenter.connectedPlayerNames.first {
             return gcPeer
         }
-        return remotePlayerName.isEmpty ? "Jugador 2" : remotePlayerName
+        return remotePlayerName.isEmpty ? String(localized: "Jugador 2", bundle: .game) : remotePlayerName
     }
 
     init() {
@@ -2768,7 +2808,7 @@ final class GameModel: ObservableObject {
 
         multiplayer.onConnected = { [weak self] in
             guard let self else { return }
-            self.remotePlayerName = self.multiplayer.peers.first?.displayName ?? "Jugador 2"
+            self.remotePlayerName = self.multiplayer.peers.first?.displayName ?? String(localized: "Jugador 2", bundle: .game)
             self.audio.playLaserIgnition()
             self.showConnectedToast = true
             UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -2803,7 +2843,7 @@ final class GameModel: ObservableObject {
 
         gameCenter.onMatchStarted = { [weak self] in
             guard let self else { return }
-            self.remotePlayerName = self.gameCenter.connectedPlayerNames.first ?? "Jugador Game Center"
+            self.remotePlayerName = self.gameCenter.connectedPlayerNames.first ?? String(localized: "Jugador Game Center", bundle: .game)
             self.audio.playLaserIgnition()
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             self.startGame(fromNetwork: false)
@@ -2846,7 +2886,7 @@ final class GameModel: ObservableObject {
 
     private func configureController(_ controller: GCController) {
         isGameControllerConnected = true
-        gameControllerName = controller.vendorName ?? "Mando Inalámbrico"
+        gameControllerName = controller.vendorName ?? String(localized: "Mando Inalámbrico", bundle: .game)
 
         if let gamepad = controller.extendedGamepad {
             gamepad.leftThumbstick.valueChangedHandler = { [weak self] _, x, y in
@@ -2979,10 +3019,10 @@ final class GameModel: ObservableObject {
                     lightStates.poolStrips = false
 
                     if lightTeamScore >= 3 && lightBattleWinner == nil {
-                        lightBattleWinner = "☀️ ¡EQUIPO LUZ GANÓ EL DUELO (3/3 CAPTURAS)!"
+                        lightBattleWinner = String(localized: "☀️ ¡EQUIPO LUZ GANÓ EL DUELO (3/3 CAPTURAS)!", bundle: .game)
                         audio.playLaserReflectionSound()
                     } else if shadowTeamScore >= 3 && lightBattleWinner == nil {
-                        lightBattleWinner = "🌑 ¡EQUIPO SOMBRA GANÓ EL DUELO (3/3 CAPTURAS)!"
+                        lightBattleWinner = String(localized: "🌑 ¡EQUIPO SOMBRA GANÓ EL DUELO (3/3 CAPTURAS)!", bundle: .game)
                         audio.playLaserReflectionSound()
                     }
                 }
@@ -3084,11 +3124,11 @@ final class GameModel: ObservableObject {
                 coopDeaths: coopDeaths
             )
             if multiplayer.isConnected {
-                remotePlayerName = multiplayer.peers.first?.displayName ?? "Jugador 2"
+                remotePlayerName = multiplayer.peers.first?.displayName ?? String(localized: "Jugador 2", bundle: .game)
                 multiplayer.send(startPacket)
             }
             if gameCenter.isInMatch {
-                remotePlayerName = gameCenter.connectedPlayerNames.first ?? "Jugador Game Center"
+                remotePlayerName = gameCenter.connectedPlayerNames.first ?? String(localized: "Jugador Game Center", bundle: .game)
                 gameCenter.sendPacket(startPacket)
             }
         }
@@ -3140,11 +3180,11 @@ final class GameModel: ObservableObject {
                 coopDeaths: coopDeaths
             )
             if multiplayer.isConnected {
-                remotePlayerName = multiplayer.peers.first?.displayName ?? "Jugador 2"
+                remotePlayerName = multiplayer.peers.first?.displayName ?? String(localized: "Jugador 2", bundle: .game)
                 multiplayer.send(startPacket)
             }
             if gameCenter.isInMatch {
-                remotePlayerName = gameCenter.connectedPlayerNames.first ?? "Jugador Game Center"
+                remotePlayerName = gameCenter.connectedPlayerNames.first ?? String(localized: "Jugador Game Center", bundle: .game)
                 gameCenter.sendPacket(startPacket)
             }
         }
@@ -3267,13 +3307,13 @@ final class GameModel: ObservableObject {
             if let lScore = packet.lightScore {
                 self.lightTeamScore = max(self.lightTeamScore, lScore)
                 if self.lightTeamScore >= 3 && self.lightBattleWinner == nil {
-                    self.lightBattleWinner = "☀️ ¡EQUIPO LUZ GANÓ EL DUELO (3/3 CAPTURAS)!"
+                    self.lightBattleWinner = String(localized: "☀️ ¡EQUIPO LUZ GANÓ EL DUELO (3/3 CAPTURAS)!", bundle: .game)
                 }
             }
             if let sScore = packet.shadowScore {
                 self.shadowTeamScore = max(self.shadowTeamScore, sScore)
                 if self.shadowTeamScore >= 3 && self.lightBattleWinner == nil {
-                    self.lightBattleWinner = "🌑 ¡EQUIPO SOMBRA GANÓ EL DUELO (3/3 CAPTURAS)!"
+                    self.lightBattleWinner = String(localized: "🌑 ¡EQUIPO SOMBRA GANÓ EL DUELO (3/3 CAPTURAS)!", bundle: .game)
                 }
             }
             if let hasC = packet.hasCore {
@@ -8710,7 +8750,7 @@ struct GameOptionsSheet: View {
                                 HStack(spacing: 6) {
                                     Image(systemName: tab.icon)
                                         .font(.system(size: 12, weight: .bold))
-                                    Text(tab.rawValue)
+                                    Text(LocalizedStringKey(tab.rawValue))
                                         .font(.system(size: 13, weight: .bold))
                                 }
                                 .padding(.horizontal, 14)
@@ -9870,7 +9910,12 @@ struct StoryChapter: Identifiable {
         case "en": return scriptEN
         case "pt": return scriptPT
         case "fr": return scriptFR
-        default: return scriptES
+        case "es": return scriptES
+        default:
+            // Otros idiomas: traducción desde el catálogo (clave = guion en español)
+            let bundle = Bundle.main.path(forResource: GameLanguage.lprojName(for: lang), ofType: "lproj").flatMap(Bundle.init(path:)) ?? .main
+            let translated = bundle.localizedString(forKey: scriptES, value: nil, table: "Localizable")
+            return translated.isEmpty ? scriptEN : translated
         }
     }
 }
@@ -9880,6 +9925,8 @@ final class StoryPrologueManager: NSObject, ObservableObject, AVSpeechSynthesize
     @Published var isSpeaking: Bool = false
     @Published var isMuted: Bool = false
     @Published var selectedLanguage: String = "es"
+    /// Idioma detectado al abrir (se muestra como bandera extra si no es es/en/pt/fr)
+    private(set) var initialLanguage: String = "es"
     @Published var displayedChars: Int = 0
     @Published var isStoryCompleted: Bool = false
     @Published var playbackSpeed: Float = 1.0 // 1.0x, 1.5x, 2.0x
@@ -9899,9 +9946,9 @@ final class StoryPrologueManager: NSObject, ObservableObject, AVSpeechSynthesize
     static let chapters: [StoryChapter] = [
         StoryChapter(
             id: 0,
-            title: "Capítulo I • El Reino de Lumina",
-            subtitle: "La armonía de los Slimes y el secreto cuántico de la luz",
-            badge: "ORIGEN ANCESTRAL",
+            title: String(localized: "Capítulo I • El Reino de Lumina", bundle: .game),
+            subtitle: String(localized: "La armonía de los Slimes y el secreto cuántico de la luz", bundle: .game),
+            badge: String(localized: "ORIGEN ANCESTRAL", bundle: .game),
             scriptES: "Registro de emergencia cuántica cero siete. Si recibes esta frecuencia... el Gran Salón de Lumina ha caído. No siempre fuimos soldados. Éramos una pacífica civilización de slimes de gelatina bioluminiscente, guardianes del secreto cósmico de la luz pura.",
             scriptEN: "Quantum emergency log zero seven. If you are receiving this frequency... the Great Hall of Lumina has fallen. We were never soldiers. We were a peaceful civilization of bioluminescent jelly slimes, guardians of the cosmic secret of pure light.",
             scriptPT: "Registro de emergência quântica zero sete. Se você está recebendo esta frequência... o Grande Salão de Lumina caiu. Nunca fomos soldados. Éramos uma civilização pacífica de slimes de gelatina bioluminescente, guardiões do segredo cósmico da luz pura.",
@@ -9909,9 +9956,9 @@ final class StoryPrologueManager: NSObject, ObservableObject, AVSpeechSynthesize
         ),
         StoryChapter(
             id: 1,
-            title: "Capítulo II • La Invasión Fotófaga",
-            subtitle: "Autómatas biomecánicos descendiendo del vacío estelar",
-            badge: "AMENAZA CÓSMICA",
+            title: String(localized: "Capítulo II • La Invasión Fotófaga", bundle: .game),
+            subtitle: String(localized: "Autómatas biomecánicos descendiendo del vacío estelar", bundle: .game),
+            badge: String(localized: "AMENAZA CÓSMICA", bundle: .game),
             scriptES: "Pero en la noche del Eclipse Eterno, ellos descendieron de las estrellas... Los Fotófagos. Autómatas biomecánicos colosales devoradores de energía, decididos a saquear nuestra tecnología de iluminación para saciar el frío vacío de sus mundos muertos.",
             scriptEN: "Until the night of the Eternal Eclipse, when they descended from the stars... The Photophages. Colossal biomechanical automatons seeking our illumination technology to feed the cold void of their dying worlds.",
             scriptPT: "Mas na noite do Eclipse Eterno, eles desceram das estrelas... Os Fotófagos. Autômatos biomecânicos colossais devoradores de energia, determinados a saquear nossa tecnologia de iluminação para saciar o vazio frio de seus mundos mortos.",
@@ -9919,9 +9966,9 @@ final class StoryPrologueManager: NSObject, ObservableObject, AVSpeechSynthesize
         ),
         StoryChapter(
             id: 2,
-            title: "Capítulo III • La Arena y las Armas de Luz",
-            subtitle: "Blaster Láser, Escudo Espejo y las 4 luminarias maestras",
-            badge: "OBJETIVO TÁCTICO",
+            title: String(localized: "Capítulo III • La Arena y las Armas de Luz", bundle: .game),
+            subtitle: String(localized: "Blaster Láser, Escudo Espejo y las 4 luminarias maestras", bundle: .game),
+            badge: String(localized: "OBJETIVO TÁCTICO", bundle: .game),
             scriptES: "Nos confinaron en esta arena de pruebas holográfica. Drenaron el cien por ciento de las luces para debilitarnos. Tu misión es sagrada: empuña el Blaster Fotónico y el Escudo Espejo, y reactiva las cuatro luminarias maestras. Cada luz devuelve la energía al sistema.",
             scriptEN: "They locked us inside this holographic test arena, draining one hundred percent of the lights to weaken us. Your mission is sacred: wield the Photonic Blaster and Mirror Shield, and reactivate the four master light beacons. Every light restores power to the system.",
             scriptPT: "Eles nos confinaram nesta arena de testes holográfica. Drenaram cem por cento das luzes para nos enfraquecer. Sua missão é sagrada: empunhe o Blaster Fotônico e o Escudo Espelho, e reative as quatro luminárias mestras. Cada luz devolve a energia ao sistema.",
@@ -9929,9 +9976,9 @@ final class StoryPrologueManager: NSObject, ObservableObject, AVSpeechSynthesize
         ),
         StoryChapter(
             id: 3,
-            title: "Capítulo IV • La Refracción y el Salón Arcoíris",
-            subtitle: "Espejos, fluidos cuánticos y el tobogán subterráneo",
-            badge: "MECÁNICA FOTÓNICA",
+            title: String(localized: "Capítulo IV • La Refracción y el Salón Arcoíris", bundle: .game),
+            subtitle: String(localized: "Espejos, fluidos cuánticos y el tobogán subterráneo", bundle: .game),
+            badge: String(localized: "MECÁNICA FOTÓNICA", bundle: .game),
             scriptES: "La piscina no es agua ordinaria: es un condensador cuántico de refracción. Usa tu linterna y tu láser reflectante para doblar los haces contra los espejos. Cuando alcances la saturación total de luz, el tobogán abrirá el portal subterráneo hacia el legendario Gran Salón Arcoíris.",
             scriptEN: "The pool is no ordinary water: it is a quantum refraction capacitor. Use your flashlight and reflective laser against mirrors to bend beams. When total light saturation is reached, the water slide unlocks the subterranean portal into the legendary Rainbow Hall.",
             scriptPT: "A piscina não é água comum: é um condensador quântico de refração. Use sua lanterna e laser refletivo para dobrar feixes contra os espelhos. Quando alcançar a saturação total de luz, o toboágua abrirá o portal subterrâneo para o lendário Grande Salão Arco-Íris.",
@@ -9939,9 +9986,9 @@ final class StoryPrologueManager: NSObject, ObservableObject, AVSpeechSynthesize
         ),
         StoryChapter(
             id: 4,
-            title: "Capítulo V • La Revelación Final",
-            subtitle: "El secreto que cambiará el destino del cosmos para siempre",
-            badge: "GIRO DE GUIÓN // SPOILER",
+            title: String(localized: "Capítulo V • La Revelación Final", bundle: .game),
+            subtitle: String(localized: "El secreto que cambiará el destino del cosmos para siempre", bundle: .game),
+            badge: String(localized: "GIRO DE GUIÓN // SPOILER", bundle: .game),
             scriptES: "Pero escucha la verdad oculta que nadie te dijo... Los invasores contra los que luchas no son monstruos de otra galaxia. Son NUESTROS PROPIOS HERMANOS. Son los slimes del futuro lejano, que renunciaron a su cuerpo orgánico y se transformaron en titanio para no morir de frío. No vienen a destruirnos... vienen desesperados a buscar la luz que perdieron al deshumanizarse. ¡No luches con odio! Enciende las luces, alcanza el cien por ciento... ¡y devuélveles la vida a través del Arcoíris!",
             scriptEN: "Now listen to the ultimate truth... The invaders you are fighting are not alien monsters. They are OUR OWN KIND. Slimes from a distant future who surrendered their organic souls, turning into titanium to escape the cosmic cold. They did not come to destroy us... they are desperate to reclaim the light they lost when they cast away their humanity. Do not fight with hatred! Ignite the lights, reach one hundred percent... and restore their souls through the Rainbow!",
             scriptPT: "Mas ouça a verdade oculta... Os invasores contra os quais você luta não são monstros alienígenas. São NOSSOS PRÓPRIOS IRMÃOS. São os slimes do futuro distante que renunciaram à sua alma orgânica e viraram titânio para fugir do frio estelar. Eles não vieram nos destruir... vieram desesperados recuperar a luz que perderam ao se desumanizar. Não lute com ódio! Acenda as luzes, atinja cem por cento... e devolva a vida a eles através do Arco-Íris!",
@@ -9952,12 +9999,14 @@ final class StoryPrologueManager: NSObject, ObservableObject, AVSpeechSynthesize
     override init() {
         super.init()
         synthesizer.delegate = self
-        let preferred = Locale.current.language.languageCode?.identifier ?? "es"
-        if ["es", "en", "pt", "fr"].contains(preferred) {
+        let pref = GameLanguage.preference
+        let preferred = pref != "auto" ? pref : (Locale.current.language.languageCode?.identifier ?? "es")
+        if GameLanguage.supported.contains(preferred) {
             selectedLanguage = preferred
         } else {
             selectedLanguage = "es"
         }
+        initialLanguage = selectedLanguage
     }
 
     var effectiveRate: Float {
@@ -10143,6 +10192,12 @@ final class StoryPrologueManager: NSObject, ObservableObject, AVSpeechSynthesize
                 case "en": voiceCode = "en-US"
                 case "pt": voiceCode = "pt-BR"
                 case "fr": voiceCode = "fr-FR"
+                case "de": voiceCode = "de-DE"
+                case "it": voiceCode = "it-IT"
+                case "hi": voiceCode = "hi-IN"
+                case "ja": voiceCode = "ja-JP"
+                case "zh": voiceCode = "zh-CN"
+                case "ko": voiceCode = "ko-KR"
                 default: voiceCode = "es-ES"
                 }
                 utterance.voice = AVSpeechSynthesisVoice(language: voiceCode) ?? AVSpeechSynthesisVoice(language: "en-US")
@@ -10727,7 +10782,7 @@ struct CinematicPrologueView: View {
 
                         // Selector de Idiomas
                         HStack(spacing: 2) {
-                            ForEach(["es", "en", "pt", "fr"], id: \.self) { lang in
+                            ForEach(["es", "en", "pt", "fr"] + (["es", "en", "pt", "fr"].contains(prologue.initialLanguage) ? [] : [prologue.initialLanguage]), id: \.self) { lang in
                                 Button {
                                     prologue.changeLanguage(lang)
                                 } label: {
@@ -11034,6 +11089,12 @@ struct CinematicPrologueView: View {
         case "en": return "🇺🇸 EN"
         case "pt": return "🇧🇷 PT"
         case "fr": return "🇫🇷 FR"
+        case "de": return "🇩🇪 DE"
+        case "it": return "🇮🇹 IT"
+        case "hi": return "🇮🇳 HI"
+        case "ja": return "🇯🇵 JA"
+        case "zh": return "🇨🇳 ZH"
+        case "ko": return "🇰🇷 KO"
         default: return "🇪🇸 ES"
         }
     }
@@ -11226,7 +11287,7 @@ struct MainMenuView: View {
                                         .font(isCompactLandscape ? .subheadline.bold() : .title3.bold())
                                     Text(
                                         model.isAnyMultiplayerConnected
-                                            ? "INICIAR MULTIJUGADOR (\(model.activePeerDisplayName))"
+                                            ? String(localized: "INICIAR MULTIJUGADOR (\(model.activePeerDisplayName))", bundle: .game)
                                             : model.slang.playButton
                                     )
                                     .font(isCompactLandscape ? .subheadline.bold() : .headline.bold())
@@ -11297,7 +11358,7 @@ struct MainMenuView: View {
                                         .foregroundStyle(model.isAnyMultiplayerConnected ? Color.cyan : Color(red: 1.0, green: 0.35, blue: 0.70))
                                     Text(
                                         model.isAnyMultiplayerConnected
-                                            ? "SALA ACTIVA (\(model.activePeerDisplayName))"
+                                            ? String(localized: "SALA ACTIVA (\(model.activePeerDisplayName))", bundle: .game)
                                             : model.slang.multiplayerButton
                                     )
                                     .font(isCompactLandscape ? .subheadline.bold() : .headline.bold())
@@ -11716,24 +11777,24 @@ struct QuantumChestMinigameView: View {
 
     private var modeTitle: String {
         switch chestID % 6 {
-        case 0:  return "🎵 COFRE #\(chestID + 1) — SIMÓN DE NEONES"
-        case 1:  return "🎨 COFRE #\(chestID + 1) — MEZCLADOR ARCOÍRIS"
-        case 2:  return "🔒 COFRE #\(chestID + 1) — 6 ANILLOS DE CERRADURA"
-        case 3:  return "💧 COFRE #\(chestID + 1) — TANQUE DE REFRACCIÓN"
-        case 4:  return "🐇 COFRE #\(chestID + 1) — SOMBRAS CHINESCAS"
-        default: return "🔭 COFRE #\(chestID + 1) — PERISCOPIO DE 6 REBOTES"
+        case 0:  return String(localized: "🎵 COFRE #\(chestID + 1) — SIMÓN DE NEONES", bundle: .game)
+        case 1:  return String(localized: "🎨 COFRE #\(chestID + 1) — MEZCLADOR ARCOÍRIS", bundle: .game)
+        case 2:  return String(localized: "🔒 COFRE #\(chestID + 1) — 6 ANILLOS DE CERRADURA", bundle: .game)
+        case 3:  return String(localized: "💧 COFRE #\(chestID + 1) — TANQUE DE REFRACCIÓN", bundle: .game)
+        case 4:  return String(localized: "🐇 COFRE #\(chestID + 1) — SOMBRAS CHINESCAS", bundle: .game)
+        default: return String(localized: "🔭 COFRE #\(chestID + 1) — PERISCOPIO DE 6 REBOTES", bundle: .game)
         }
     }
 
     private var modeSubtitle: String {
-        if isUnlocked { return "✅ ¡CERRADURA DESBLOQUEADA!" }
+        if isUnlocked { return String(localized: "✅ ¡CERRADURA DESBLOQUEADA!", bundle: .game) }
         switch chestID % 6 {
-        case 0:  return "Mira la secuencia de luces y repítela hasta llegar a 6"
-        case 1:  return "Mueve R, G y B para mezclar el color de luz que pide el cristal (3 colores)"
-        case 2:  return "Toca cuando el hueco de cada anillo pase por el láser de arriba"
-        case 3:  return "Sube o baja el agua: la refracción desvía el láser hacia la diana (3 dianas)"
-        case 4:  return "Gira la figura y acércala a la linterna hasta que su sombra calce (3 figuras)"
-        default: return "Toca un espejo y desliza para girarlo: el láser debe rebotar en los 6 y llegar a la lámpara"
+        case 0:  return String(localized: "Mira la secuencia de luces y repítela hasta llegar a 6", bundle: .game)
+        case 1:  return String(localized: "Mueve R, G y B para mezclar el color de luz que pide el cristal (3 colores)", bundle: .game)
+        case 2:  return String(localized: "Toca cuando el hueco de cada anillo pase por el láser de arriba", bundle: .game)
+        case 3:  return String(localized: "Sube o baja el agua: la refracción desvía el láser hacia la diana (3 dianas)", bundle: .game)
+        case 4:  return String(localized: "Gira la figura y acércala a la linterna hasta que su sombra calce (3 figuras)", bundle: .game)
+        default: return String(localized: "Toca un espejo y desliza para girarlo: el láser debe rebotar en los 6 y llegar a la lámpara", bundle: .game)
         }
     }
 

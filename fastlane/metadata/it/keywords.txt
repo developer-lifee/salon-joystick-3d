@@ -1,0 +1,1 @@
+specchio,luce,multigiocatore,coop,3d,rompicapo,controller,tv,azione,avventura,sparatutto,fps,fisica
