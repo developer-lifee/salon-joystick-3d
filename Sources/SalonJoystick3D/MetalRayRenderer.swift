@@ -1269,6 +1269,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
     var secondaryCameraFwd: SIMD3<Float> = SIMD3<Float>(0, 0, -1)
     private var smoothedRemotePos: SIMD3<Float> = SIMD3<Float>(-3.8, 0, 3.8)
     private var smoothedRemoteAgents: [String: SIMD3<Float>] = [:]
+    private var smoothedRemoteYaws: [String: Float] = [:]
     private var netSyncTimer: Float = 0
     // ⚡️ Throttle del HUD: cada @Published invalida SwiftUI, así que no publicamos a 60 Hz
     private var hudSyncTimer: Float = 0
@@ -1744,6 +1745,8 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
     private var shieldYawOffset: Float = 0
     private var shieldPitchOffset: Float = 0
     var onCoverStatusUpdate: ((Bool) -> Void)?
+    var onCoverExitRequested: (() -> Void)?
+    private var coverExitLatch = false
     var onUnderwaterStatusUpdate: ((Bool) -> Void)?
 
     private var handledWarpRequestID = 0
@@ -2377,6 +2380,8 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
         }
         updateToolTimers(dt: dt)
         updateNPCSimulation(dt: dt, rawDt: rawDt)
+        overlayTeammateLasers()
+        updateRemoteFootsteps()
         flushDamageReport(rawDt: rawDt)
         checkCombatHits(dt: dt)
         if hudSyncDue {
@@ -2384,11 +2389,18 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
         }
 
         if isRemotePlayerConnected {
-            let interp = min(1.0, rawDt * 14.0)
+            let interp = min(1.0, rawDt * 12.0)
             smoothedRemotePos += (remotePlayerPosition - smoothedRemotePos) * interp
+            let liveIDs = Set(remoteAgents.map(\.peerID))
+            smoothedRemoteAgents = smoothedRemoteAgents.filter { liveIDs.contains($0.key) }
+            smoothedRemoteYaws = smoothedRemoteYaws.filter { liveIDs.contains($0.key) }
             for agent in remoteAgents {
                 let prev = smoothedRemoteAgents[agent.peerID] ?? agent.position
-                smoothedRemoteAgents[agent.peerID] = prev + (agent.position - prev) * interp
+                // Teletransporte (portal, respawn): saltar directo en vez de "volar" por el mapa
+                smoothedRemoteAgents[agent.peerID] = simd_distance(prev, agent.position) > 5.0 ? agent.position : prev + (agent.position - prev) * interp
+                let prevYaw = smoothedRemoteYaws[agent.peerID] ?? agent.yaw
+                let dYaw = atan2(sin(agent.yaw - prevYaw), cos(agent.yaw - prevYaw))
+                smoothedRemoteYaws[agent.peerID] = prevYaw + dYaw * min(1.0, rawDt * 14.0)
             }
         }
 
@@ -2619,44 +2631,85 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             audio.playWaterDisturbance(intensity: 0.95)
         }
 
-        // 🛡️ 🪨 Tactical Rock Cover System (Pegarse a Cobertura)
-        var nearCoverRock: RTRiverRock?
-        var minRockDist: Float = 1.6
-        for rock in rtRiverRocks {
-            let rCenter = SIMD2<Float>(rock.center.x, rock.center.z)
-            let pCenter = SIMD2<Float>(playerPosition.x, playerPosition.z)
-            let dist = simd_distance(pCenter, rCenter) - rock.radii.x
-            if dist < minRockDist {
-                minRockDist = dist
-                nearCoverRock = rock
+        // 🛡️ 🪨 Sistema de Cobertura: rocas del río + bloques de colores del Salón Arcoíris.
+        // Cada cobertura se describe como "punto de la superficie más cercano + normal hacia afuera".
+        func coverAnchor(for pos: SIMD3<Float>) -> (surface: SIMD2<Float>, normal: SIMD2<Float>, dist: Float)? {
+            let p2 = SIMD2<Float>(pos.x, pos.z)
+            var best: (SIMD2<Float>, SIMD2<Float>, Float)?
+            for rock in rtRiverRocks {
+                let c = SIMD2<Float>(rock.center.x, rock.center.z)
+                var dir = p2 - c
+                let len = simd_length(dir)
+                dir = len > 0.0001 ? dir / len : SIMD2<Float>(0, 1)
+                let d = len - rock.radii.x
+                if d < 1.6 && d < (best?.2 ?? .infinity) { best = (c + dir * rock.radii.x, dir, d) }
             }
+            for box in rtRainbowParkourBoxes {
+                let h = box.size.y
+                let bottom = box.center.y - h * 0.5
+                // Solo bloques apoyados en el piso y con altura de cobertura (0.6 m - 3 m), a la altura del jugador
+                guard h >= 0.6, h <= 3.0, abs(bottom - pos.y) < 0.6 || (bottom < pos.y + 0.3 && bottom + h > pos.y + 0.6) else { continue }
+                let half = SIMD2<Float>(box.size.x, box.size.z) * 0.5
+                let c = SIMD2<Float>(box.center.x, box.center.z)
+                let local = p2 - c
+                let clamped = simd_clamp(local, -half, half)
+                var n = local - clamped
+                var d = simd_length(n)
+                if d < 0.0001 {
+                    // Dentro del bloque (no debería pasar): empujar por la cara más cercana
+                    let ex = half.x - abs(local.x), ez = half.y - abs(local.y)
+                    n = ex < ez ? SIMD2<Float>(local.x >= 0 ? 1 : -1, 0) : SIMD2<Float>(0, local.y >= 0 ? 1 : -1)
+                    d = 0
+                } else { n /= d }
+                if d < 1.2 && d < (best?.2 ?? .infinity) { best = (c + clamped, n, d) }
+            }
+            return best.map { (surface: $0.0, normal: $0.1, dist: $0.2) }
         }
-        let isNearCover = nearCoverRock != nil
+
+        let coverHere = coverAnchor(for: playerPosition)
+        let isNearCover = coverHere != nil
         if isNearCover != lastReportedNearCover {
             lastReportedNearCover = isNearCover
             onCoverStatusUpdate?(isNearCover)
         }
+        if !isCoverActive { coverExitLatch = false }
 
-        if isCoverActive, let rock = nearCoverRock {
-            let rCenter = SIMD2<Float>(rock.center.x, rock.center.z)
-            let pCenter = SIMD2<Float>(playerPosition.x, playerPosition.z)
-            var awayDir = pCenter - rCenter
-            if simd_length_squared(awayDir) > 0.0001 { awayDir = simd_normalize(awayDir) } else { awayDir = SIMD2<Float>(0, 1) }
-            let coverPos = rCenter + awayDir * (rock.radii.x + 0.38)
-            playerPosition.x = coverPos.x
-            playerPosition.z = coverPos.y
-            // 🛡️ Crouch Cover: Agacharse pegado al suelo detrás de la piedra a nivel de suelo
-            playerPosition.y = currentGroundHeight
-            verticalVelocity = 0
-            horizontalVelocity *= exp(-dt * 6.0)
+        if isCoverActive, !coverExitLatch, let anchor = coverHere {
+            let n = anchor.normal
+            let tangent = SIMD2<Float>(-n.y, n.x)
+            var slid = SIMD2<Float>(anchor.surface.x, anchor.surface.y) + n * 0.38
+            if magnitude > 0.2 {
+                let outward = simd_dot(desiredDirection, n)
+                if outward > 0.55 {
+                    // Empujar el joystick hacia afuera = salir de la cobertura
+                    coverExitLatch = true
+                    onCoverExitRequested?()
+                } else {
+                    // Deslizarse pegado al borde (como en los shooters de cobertura)
+                    let along = simd_dot(desiredDirection, tangent) * magnitude
+                    slid += tangent * along * 2.4 * dt
+                }
+            }
+            if !coverExitLatch {
+                // Re-pegar al borde tras el deslizamiento (sigue curvas de roca y esquinas de bloques)
+                let probe = SIMD3<Float>(slid.x, playerPosition.y, slid.y)
+                if let a2 = coverAnchor(for: probe) {
+                    slid = a2.surface + a2.normal * 0.38
+                }
+                playerPosition.x = slid.x
+                playerPosition.z = slid.y
+                playerPosition.y = currentGroundHeight
+                verticalVelocity = 0
+                horizontalVelocity = .zero
 
-            // Orientación firme hacia la roca: el frente del personaje (+Z) y codos se pegan a la roca
-            let rockDir = -awayDir
-            let targetCoverYaw = atan2(rockDir.x, rockDir.y)
-            var diff = targetCoverYaw - playerYaw
-            while diff > Float.pi { diff -= 2 * Float.pi }
-            while diff < -Float.pi { diff += 2 * Float.pi }
-            playerYaw += diff * min(1.0, dt * 14.0)
+                // Mirar hacia la cobertura (espalda al rival, codos en la superficie)
+                let toCover = -(coverAnchor(for: playerPosition)?.normal ?? n)
+                let targetCoverYaw = atan2(toCover.x, toCover.y)
+                var diff = targetCoverYaw - playerYaw
+                while diff > Float.pi { diff -= 2 * Float.pi }
+                while diff < -Float.pi { diff += 2 * Float.pi }
+                playerYaw += diff * min(1.0, dt * 14.0)
+            }
         }
 
 
@@ -2773,7 +2826,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                 }
                 horizontalVelocity *= exp(-dt * 1.5)
             }
-        } else if isCoverActive {
+        } else if isCoverActive && !coverExitLatch {
             verticalVelocity = 0
         } else {
             verticalVelocity -= 9.8 * dt
@@ -3107,7 +3160,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                         let closest = origin + forward * proj
                         if simd_distance(center, closest) < 0.70 {
                             dummyAlive[i] = false
-                            audio.playLightsaberDefeatSound()
+                            audio.playLightsaberDefeatSound(at: center)
                             addInternalScore(300)
                         }
                     }
@@ -3285,8 +3338,8 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
         } else {
             npcRespawnTimers[index] = 9999.0
         }
+        audio.playLightsaberDefeatSound(at: npcDeathPositions[index] + SIMD3<Float>(0, 0.9, 0)) // 🎧 Donde cayó
         npcPositions[index].y = -10
-        audio.playLightsaberDefeatSound()
         recordBotElimination()
 
         if isAuthorityForNPCs {
@@ -3369,12 +3422,11 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
         guard npcHealths[index] > 0 && npcRespawnTimers[index] <= 0 else { return }
         npcHealths[index] = max(0, npcHealths[index] - damage)
         onNPCHealthsUpdate?(npcHealths)
+        let hitPoint = npcPositions[index] + SIMD3<Float>(0, 0.9, 0)
+        audio.playEnemyHitSound(at: hitPoint) // 🎧
         if npcHealths[index] <= 0 {
-            audio.playLaserPlayerHitSound()
             handleNPCElimination(index: index)
             onRemoteNPCEliminated?(250)
-        } else {
-            audio.playLaserPlayerHitSound()
         }
     }
 
@@ -3388,6 +3440,82 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
         } else {
             return index == 0 || index == 1 || index == 2
         }
+    }
+
+    private var remoteAgentsFiringLastFrame = Set<String>()
+    private var remoteStepAccum: [String: Float] = [:]
+    private var remoteLastStepPos: [String: SIMD3<Float>] = [:]
+
+    /// 👣 Pasos de jugadores remotos según la distancia que recorren (un paso cada ~0.75 m en el suelo).
+    private func updateRemoteFootsteps() {
+        let live = Set(remoteAgents.map(\.peerID))
+        remoteStepAccum = remoteStepAccum.filter { live.contains($0.key) }
+        remoteLastStepPos = remoteLastStepPos.filter { live.contains($0.key) }
+        for agent in remoteAgents where !agent.isRecovering {
+            let pos = smoothedRemoteAgents[agent.peerID] ?? agent.position
+            let last = remoteLastStepPos[agent.peerID] ?? pos
+            remoteLastStepPos[agent.peerID] = pos
+            let flat = SIMD2<Float>(pos.x - last.x, pos.z - last.z)
+            let moved = simd_length(flat)
+            guard moved < 2.0 else { continue } // teletransporte: no cuenta como pasos
+            let inPool = isInsidePoolXZ(pos) && pos.y <= 0.35
+            let ground = groundHeight(at: pos, insidePool: inPool)
+            let onGround = pos.y - ground < 0.25 || inPool
+            guard onGround else { continue }
+            var acc = (remoteStepAccum[agent.peerID] ?? 0) + moved
+            if acc >= 0.75 {
+                acc = 0
+                audio.playRemoteFootstep(at: pos + SIMD3<Float>(0, 0.05, 0), inWater: inPool)
+            }
+            remoteStepAccum[agent.peerID] = acc
+        }
+    }
+
+    /// 🔫 Láseres de compañeros/rivales remotos fuera del modo Versus (cooperativo, duelo, 4v4):
+    /// se dibujan en los "slots" de láser de bots que estén libres este frame y suenan en 3D desde su mano.
+    private func overlayTeammateLasers() {
+        guard !isVersusMode, !remoteAgents.isEmpty else {
+            remoteAgentsFiringLastFrame.removeAll()
+            return
+        }
+        let results = laserResultBuffer.contents().assumingMemoryBound(to: RTLaserResult.self)
+        var freeSlots = (0..<5).reversed().filter { currentBotLaserStarts[$0] == .zero }
+        var firingNow = Set<String>()
+        for agent in remoteAgents where agent.isFiringLaser && agent.heldToolRaw == GameHeldTool.laser.rawValue && !agent.isRecovering {
+            let pos = smoothedRemoteAgents[agent.peerID] ?? agent.position
+            let yaw = smoothedRemoteYaws[agent.peerID] ?? agent.yaw
+            let fwd = SIMD3<Float>(sin(yaw), 0, cos(yaw))
+            let right = SIMD3<Float>(cos(yaw), 0, -sin(yaw))
+            let origin = pos + SIMD3<Float>(0, 1.15, 0) + right * 0.28 + fwd * 0.35
+            var end = origin + fwd * 32.0
+            let hit = findRayObstacleHit(from: origin, to: end)
+            if hit.hit { end = origin + fwd * hit.hitDistance }
+            firingNow.insert(agent.peerID)
+            if !remoteAgentsFiringLastFrame.contains(agent.peerID) {
+                audio.playBotLaserFire(at: origin) // 🎧 Se oye desde tu compañero, más fuerte si está cerca
+            }
+            guard let slot = freeSlots.first else { continue }
+            freeSlots.removeFirst()
+            let s4 = SIMD4<Float>(origin, 1.0), e4 = SIMD4<Float>(end, 1.0)
+            switch slot {
+            case 0: results.pointee.bot0Start = s4; results.pointee.bot0End = e4
+            case 1: results.pointee.bot1Start = s4; results.pointee.bot1End = e4
+            case 2: results.pointee.bot2Start = s4; results.pointee.bot2End = e4
+            case 3: results.pointee.bot3Start = s4; results.pointee.bot3End = e4
+            default: results.pointee.bot4Start = s4; results.pointee.bot4End = e4
+            }
+        }
+        // Limpiar slots que el compañero usó el frame anterior y que ningún bot ocupa ahora
+        for slot in freeSlots {
+            switch slot {
+            case 0: results.pointee.bot0Start = .zero; results.pointee.bot0End = .zero
+            case 1: results.pointee.bot1Start = .zero; results.pointee.bot1End = .zero
+            case 2: results.pointee.bot2Start = .zero; results.pointee.bot2End = .zero
+            case 3: results.pointee.bot3Start = .zero; results.pointee.bot3End = .zero
+            default: results.pointee.bot4Start = .zero; results.pointee.bot4End = .zero
+            }
+        }
+        remoteAgentsFiringLastFrame = firingNow
     }
 
     private func updateNPCSimulation(dt: Float, rawDt: Float) {
@@ -4056,6 +4184,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                             botLaserActiveTimers[index] = targetIsUsingMirror ? 2.6 : 1.9
                             botLaserPropagationDistances[index] = 0
                             botLaserOrigins[index] = botHandOrigin
+                            audio.playBotLaserFire(at: botHandOrigin) // 🎧 Se oye desde la mano del enemigo
                             botLaserDistancesToPlayer[index] = simd_distance(botLaserOrigins[index], currentAimTarget)
                         } else {
                             // Espera su turno de disparo mientras ataja / flanquea tácticamente
@@ -4141,13 +4270,13 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                                         // Sobrecarga del núcleo de singularidad del Fotófago al reflejar su propio láser con el espejo
                                         let damage: Float = (targetIdx >= 2) ? 85.0 : 55.0
                                         npcHealths[targetIdx] = max(0, npcHealths[targetIdx] - damage)
-                                        audio.playLaserReflectionSound()
+                                        audio.playLaserReflectionSound(at: botCenter) // 🎧 Rebote impacta al enemigo
                                         onNPCHealthsUpdate?(npcHealths)
 
                                         if npcHealths[targetIdx] <= 0 {
                                             botLaserActiveTimers[index] = 0
                                             botLaserCooldownTimers[index] = botCooldown
-                                            audio.playLaserPlayerHitSound()
+                                            audio.playEnemyHitSound(at: botCenter)
                                             addInternalScore(500)
                                             handleNPCElimination(index: targetIdx)
                                             onMirrorReflectionKill?()
@@ -4179,7 +4308,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                                     botImpactAudioCooldowns[index] -= rawDt
                                     if botImpactAudioCooldowns[index] <= 0 {
                                         botImpactAudioCooldowns[index] = 0.45
-                                        audio.playLaserPlayerHitSound()
+                                        audio.playLaserPlayerHitSound(from: npcPositions[index]) // 🎧 Del lado del atacante
                                     }
                                     accumulateDamage(botDamagePerSec * rawDt)
                                 }
@@ -4392,15 +4521,15 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                 onNPCHealthsUpdate?(npcHealths)
 
                 if npcHealths[closestIndex] <= 0 {
-                    audio.playLaserPlayerHitSound()
+                    audio.playEnemyHitSound(at: npcPositions[closestIndex] + SIMD3<Float>(0, 0.9, 0))
                     addInternalScore(250)
                     handleNPCElimination(index: closestIndex)
                 } else {
-                    audio.playLaserPlayerHitSound()
+                    audio.playEnemyHitSound(at: npcPositions[closestIndex] + SIMD3<Float>(0, 0.9, 0))
                     addInternalScore(25)
                 }
             } else {
-                audio.playLaserPlayerHitSound()
+                audio.playEnemyHitSound(at: npcPositions[closestIndex] + SIMD3<Float>(0, 0.9, 0))
                 addInternalScore(25)
                 onClientNPCHit?(closestIndex, damage)
             }
@@ -4536,18 +4665,18 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             let damage: Float = 50.0
             if isAuthorityForNPCs {
                 npcHealths[reflectedTarget] = max(0, npcHealths[reflectedTarget] - damage)
-                audio.playLanding(intensity: 0.85)
+                audio.playLaserReflectionSound(at: npcPositions[reflectedTarget] + SIMD3<Float>(0, 0.9, 0))
                 onNPCHealthsUpdate?(npcHealths)
 
                 if npcHealths[reflectedTarget] <= 0 {
-                    audio.playLaserPlayerHitSound()
+                    audio.playEnemyHitSound(at: npcPositions[reflectedTarget] + SIMD3<Float>(0, 0.9, 0))
                     addInternalScore(350)
                     handleNPCElimination(index: reflectedTarget)
                 } else {
                     addInternalScore(35)
                 }
             } else {
-                audio.playLanding(intensity: 0.85)
+                audio.playLaserReflectionSound(at: npcPositions[reflectedTarget] + SIMD3<Float>(0, 0.9, 0))
                 addInternalScore(35)
                 onClientNPCHit?(reflectedTarget, damage)
             }
@@ -5826,6 +5955,8 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
         if simd_length_squared(right) < 0.0001 { right = SIMD3<Float>(1, 0, 0) }
         right = simd_normalize(right)
         let up = simd_normalize(simd_cross(right, cameraForward))
+        let golemAlive = currentWave >= 3 && npcPositions.count > 4 && npcHealths[4] > 0 && npcRespawnTimers[4] <= 0 && npcPositions[4].y > -20
+        audio.updateListener(position: cameraPosition, forward: cameraForward, up: up, golem: golemAlive ? npcPositions[4] : nil) // 🎧 Oyente 3D = cámara
         let aspect = Float(width) / max(1, Float(height))
         let imagePlaneHeight = tan(fieldOfView * .pi / 360)
         let toolOrigin: SIMD3<Float>
@@ -6127,6 +6258,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             if slot < activeAgents.count {
                 let agent = activeAgents[slot]
                 let smoothPos = smoothedRemoteAgents[agent.peerID] ?? (slot == 0 ? smoothedRemotePos : agent.position)
+                let agentYaw = smoothedRemoteYaws[agent.peerID] ?? agent.yaw
                 var renderPos = smoothPos
                 let isAgentDeflated = agent.isRecovering || (slot == 0 && (remotePlayerIsRecovering || rMelt > 0.01))
                 if isAgentDeflated {
@@ -6143,7 +6275,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                 descriptors.append(
                     Self.makeInstanceDescriptor(
                         translation: renderPos,
-                        yaw: agent.yaw,
+                        yaw: agentYaw,
                         pitch: 0,
                         scale: agentScale,
                         mask: 0x01,
@@ -6153,9 +6285,9 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                 descriptors.append(
                     Self.makeInstanceDescriptor(
                         translation: hasShield
-                            ? (smoothPos + SIMD3<Float>(0, 1.08, 0) + SIMD3<Float>(sin(agent.yaw), 0, cos(agent.yaw)) * 0.52)
+                            ? (smoothPos + SIMD3<Float>(0, 1.08, 0) + SIMD3<Float>(sin(agentYaw), 0, cos(agentYaw)) * 0.52)
                             : SIMD3<Float>(0, -500, 0),
-                        yaw: agent.yaw,
+                        yaw: agentYaw,
                         pitch: 0,
                         mask: hasShield ? 0x01 : 0x00,
                         accelerationStructureIndex: 5

@@ -23,7 +23,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>2.2</string>
 	<key>CFBundleVersion</key>
-	<string>197</string>
+	<string>202</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
@@ -35,6 +35,8 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Se requiere acceso a la red local para descubrir y conectar dispositivos cercanos en partidas multijugador local.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Lumi usa el micrófono solo para el chat de voz con tu equipo en partidas de Game Center.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

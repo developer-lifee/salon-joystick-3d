@@ -80,6 +80,11 @@ struct RemoteAgentState: Identifiable, Equatable {
     var recoveryProgress: Float = 1.0
     var hasCore: Bool = false
     var isSameTeam: Bool = true
+    /// Última vez que llegó un paquete de este jugador (para detectar salidas sin aviso).
+    var lastSeen: TimeInterval = Date().timeIntervalSince1970
+    /// Posición mostrada, interpolada suavemente hacia `position` (evita saltos por la red).
+    var smoothedPosition: SIMD3<Float>? = nil
+    var smoothedYaw: Float? = nil
 }
 
 struct LocalMatchPacket: Codable {

@@ -1,5 +1,6 @@
 import Foundation
 import GameKit
+import AVFoundation
 import SwiftUI
 
 @MainActor
@@ -28,10 +29,17 @@ final class GameCenterManager: NSObject, ObservableObject {
     @Published var achievements: [GameAchievement] = GameCenterManager.defaultAchievements
 
     private(set) var activeMatch: GKMatch?
+    // 🎙️ Chat de voz del equipo (Game Center)
+    private var voiceChat: GKVoiceChat?
+    @Published private(set) var isMicrophoneOn = false
+    @Published private(set) var talkingPlayers: Set<String> = []
 
     var onPacketReceived: ((LocalMatchPacket) -> Void)?
     var onMatchStarted: (() -> Void)?
     var onAchievementUnlocked: ((GameAchievement) -> Void)?
+    /// Un jugador de Game Center se desconectó (alias). Se usa para quitarlo del mapa y migrar el anfitrión.
+    var onPlayerDisconnected: ((String) -> Void)?
+    var onPlayerConnected: ((String) -> Void)?
 
     static let defaultAchievements: [GameAchievement] = [
         GameAchievement(
@@ -259,10 +267,10 @@ final class GameCenterManager: NSObject, ObservableObject {
     func startMatch(_ match: GKMatch) {
         self.activeMatch = match
         self.isInMatch = true
-        let names = match.players.map { $0.displayName.isEmpty ? $0.alias : $0.displayName }
-        self.connectedPlayerNames = names.isEmpty ? [String(localized: "Jugador Online", bundle: .game)] : names
+        self.connectedPlayerNames = match.players.map { $0.alias }
         self.showsMatchmakerSheet = false
         match.delegate = self
+        joinVoiceChannelListeningOnly(match)
 
         let hello = LocalMatchPacket(
             kind: .hello,
@@ -277,10 +285,70 @@ final class GameCenterManager: NSObject, ObservableObject {
     }
 
     func leaveMatch() {
+        voiceChat?.stop()
+        voiceChat?.isActive = false
+        voiceChat = nil
+        isMicrophoneOn = false
+        activeMatch?.delegate = nil
         activeMatch?.disconnect()
         activeMatch = nil
         isInMatch = false
         connectedPlayerNames = []
+    }
+
+    /// Al empezar la partida te unes al canal de voz solo escuchando (micrófono apagado),
+    /// así oyes a los demás apenas activen el suyo.
+    private func joinVoiceChannelListeningOnly(_ match: GKMatch) {
+        guard voiceChat == nil, let chat = match.voiceChat(withName: "lumi_squad") else { return }
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP, .allowBluetoothHFP, .mixWithOthers])
+        try? session.setActive(true)
+        chat.volume = 1.0
+        chat.playerVoiceChatStateDidChangeHandler = { [weak self] player, state in
+            Task { @MainActor in
+                guard let self else { return }
+                if state == .speaking { self.talkingPlayers.insert(player.alias) }
+                else if state == .silent || state == .disconnected { self.talkingPlayers.remove(player.alias) }
+            }
+        }
+        chat.isActive = false
+        chat.start()
+        voiceChat = chat
+    }
+
+    /// Activa o silencia tu micrófono. La primera vez pide permiso y conecta el canal de voz de la partida.
+    func toggleMicrophone() {
+        guard let match = activeMatch else { return }
+        if isMicrophoneOn {
+            voiceChat?.isActive = false
+            isMicrophoneOn = false
+            return
+        }
+        AVAudioApplication.requestRecordPermission { granted in
+            Task { @MainActor in
+                guard granted else {
+                    self.lastError = String(localized: "Activa el micrófono para Lumi en Ajustes de iOS → Privacidad → Micrófono.", bundle: .game)
+                    return
+                }
+                let session = AVAudioSession.sharedInstance()
+                try? session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP, .allowBluetoothHFP, .mixWithOthers])
+                try? session.setActive(true)
+                if self.voiceChat == nil, let chat = match.voiceChat(withName: "lumi_squad") {
+                    chat.volume = 1.0
+                    chat.playerVoiceChatStateDidChangeHandler = { [weak self] player, state in
+                        Task { @MainActor in
+                            guard let self else { return }
+                            if state == .speaking { self.talkingPlayers.insert(player.alias) }
+                            else if state == .silent || state == .disconnected { self.talkingPlayers.remove(player.alias) }
+                        }
+                    }
+                    chat.start()
+                    self.voiceChat = chat
+                }
+                self.voiceChat?.isActive = true
+                self.isMicrophoneOn = true
+            }
+        }
     }
 
     func sendPacket(_ packet: LocalMatchPacket) {
@@ -305,10 +373,11 @@ extension GameCenterManager: GKMatchDelegate {
 
     nonisolated func match(_ match: GKMatch, player: GKPlayer, didChange state: GKPlayerConnectionState) {
         Task { @MainActor in
-            let names = match.players.map { $0.displayName.isEmpty ? $0.alias : $0.displayName }
-            self.connectedPlayerNames = names.isEmpty ? [player.alias] : names
+            guard match === self.activeMatch else { return }
+            self.connectedPlayerNames = match.players.map { $0.alias }
             if state == .connected {
                 self.isInMatch = true
+                self.onPlayerConnected?(player.alias)
                 let hello = LocalMatchPacket(
                     kind: .hello,
                     peerID: GKLocalPlayer.local.alias,
@@ -318,8 +387,11 @@ extension GameCenterManager: GKMatchDelegate {
                 if match.expectedPlayerCount == 0 {
                     self.onMatchStarted?()
                 }
-            } else if state == .disconnected && match.players.isEmpty {
-                self.isInMatch = false
+            } else if state == .disconnected {
+                self.onPlayerDisconnected?(player.alias)
+                if match.players.isEmpty {
+                    self.isInMatch = false
+                }
             }
         }
     }

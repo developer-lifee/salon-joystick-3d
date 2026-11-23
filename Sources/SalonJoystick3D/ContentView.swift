@@ -976,6 +976,11 @@ struct ContentView: View {
                             .stroke(LinearGradient(colors: [.white.opacity(0.85), .red.opacity(0.50)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2)
                     )
                     .shadow(color: .black.opacity(0.20), radius: 8, x: 0, y: 4)
+                    .contentShape(Capsule())
+                    .onTapGesture {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { model.showsQuickScoreboard.toggle() }
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    }
                 }
 
                 // Barra de Jefe / Enemigo Colosal (Solo aparece cuando hay un TITÁN o HEAVY activo)
@@ -1243,6 +1248,66 @@ struct ContentView: View {
                 .padding(.leading, 18)
                 .padding(.bottom, 22)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            }
+
+            // ⌨️ Guía de teclas (solo con teclado conectado, p. ej. en Mac). H para ocultar/mostrar.
+            if model.isKeyboardConnected && model.gameState == .playing {
+                VStack {
+                    Spacer()
+                    HStack {
+                        if model.showsKeyboardHelp {
+                            KeyboardHelpView()
+                        } else {
+                            Text("H = teclas").font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.8)).padding(6)
+                                .background(Color.black.opacity(0.45), in: Capsule())
+                        }
+                        Spacer()
+                    }
+                    .padding(.leading, 14)
+                    .padding(.bottom, 14)
+                }
+                .allowsHitTesting(false)
+            }
+
+            // 📊 Marcador rápido (toca la píldora de OLEADA para abrir/cerrar)
+            if model.showsQuickScoreboard {
+                QuickScoreboardView(model: model)
+                    .transition(.scale(scale: 0.92).combined(with: .opacity))
+                    .zIndex(50)
+            }
+
+            // 🎙️ Micrófono del chat de voz: visible en cualquier partida multijugador, centrado a la derecha
+            if model.isAnyMultiplayerConnected && model.gameState == .playing {
+                HStack {
+                    Spacer()
+                    VStack(spacing: 4) {
+                        Button {
+                            if model.gameCenter.isInMatch {
+                                model.gameCenter.toggleMicrophone()
+                            } else {
+                                model.showTransientBanner(String(localized: "🎙️ El chat de voz funciona en partidas online de Game Center", bundle: .game))
+                            }
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        } label: {
+                            Image(systemName: model.gameCenter.isMicrophoneOn ? "mic.fill" : "mic.slash.fill")
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundStyle(model.gameCenter.isMicrophoneOn ? Color.black : Color.white)
+                                .frame(width: 48, height: 48)
+                                .background(model.gameCenter.isMicrophoneOn ? Color.green : Color.black.opacity(0.55), in: Circle())
+                                .overlay(Circle().stroke(Color.white.opacity(0.8), lineWidth: 1.5))
+                                .shadow(color: .black.opacity(0.4), radius: 4)
+                        }
+                        .accessibilityLabel(model.gameCenter.isMicrophoneOn ? Text("Silenciar micrófono") : Text("Activar micrófono"))
+                        Text(model.gameCenter.isMicrophoneOn ? "MIC ON" : "MIC")
+                            .font(.system(size: 9, weight: .black, design: .monospaced))
+                            .foregroundStyle(.white)
+                            .shadow(radius: 2)
+                    }
+                    .padding(.trailing, 14)
+                }
+                .frame(maxHeight: .infinity, alignment: .center)
+                .offset(y: -40)
             }
 
             // 🧭 Radar Minimapa Táctico (Anclado con posición fija independiente, configurable en editor de HUD)
@@ -2275,6 +2340,8 @@ final class GameModel: ObservableObject {
         for p in multiplayer.peers { names.insert(p.displayName) }
         for g in gameCenter.connectedPlayerNames { names.insert(g) }
         for k in remoteAgentsDict.keys { names.insert(k) }
+        names.subtract(departedPeers)
+        names.insert(localPlayerDisplayName)
         return names.sorted()
     }
 
@@ -2548,7 +2615,7 @@ final class GameModel: ObservableObject {
         if isAnyMultiplayerConnected {
             let pkt = LocalMatchPacket(
                 kind: .slowMotion,
-                peerID: multiplayer.localPeer.displayName,
+                peerID: localPlayerDisplayName,
                 mode: multiplayer.mode,
                 timestamp: Date().timeIntervalSince1970,
                 isSlowMotion: isSlowMotionActive
@@ -2650,7 +2717,7 @@ final class GameModel: ObservableObject {
         guard isAnyMultiplayerConnected && isHost else { return }
         let packet = LocalMatchPacket(
             kind: .enemySync,
-            peerID: multiplayer.localPeer.displayName,
+            peerID: localPlayerDisplayName,
             timestamp: Date().timeIntervalSince1970,
             enemyPositions: positions,
             enemyHealths: healths,
@@ -2674,7 +2741,7 @@ final class GameModel: ObservableObject {
         guard isAnyMultiplayerConnected && isHost else { return }
         let packet = LocalMatchPacket(
             kind: .botDamage,
-            peerID: multiplayer.localPeer.displayName,
+            peerID: localPlayerDisplayName,
             timestamp: Date().timeIntervalSince1970,
             hitDamage: damage
         )
@@ -2690,7 +2757,7 @@ final class GameModel: ObservableObject {
         guard isAnyMultiplayerConnected && isHost else { return }
         let packet = LocalMatchPacket(
             kind: .scoreAward,
-            peerID: multiplayer.localPeer.displayName,
+            peerID: localPlayerDisplayName,
             timestamp: Date().timeIntervalSince1970,
             score: points
         )
@@ -2706,7 +2773,7 @@ final class GameModel: ObservableObject {
         guard isAnyMultiplayerConnected && !isHost else { return }
         let packet = LocalMatchPacket(
             kind: .enemyHit,
-            peerID: multiplayer.localPeer.displayName,
+            peerID: localPlayerDisplayName,
             timestamp: Date().timeIntervalSince1970,
             hitEnemyIndex: index,
             hitDamage: damage
@@ -2841,6 +2908,10 @@ final class GameModel: ObservableObject {
             self?.handleMultiplayerPacket(packet)
         }
 
+        gameCenter.onPlayerDisconnected = { [weak self] alias in
+            self?.handleRemotePlayerLeft(alias)
+        }
+
         gameCenter.onMatchStarted = { [weak self] in
             guard let self else { return }
             self.remotePlayerName = self.gameCenter.connectedPlayerNames.first ?? String(localized: "Jugador Game Center", bundle: .game)
@@ -2873,6 +2944,59 @@ final class GameModel: ObservableObject {
         }
 
         checkConnectedControllers()
+        setupKeyboard()
+    }
+
+    // MARK: - ⌨️ Teclado (Mac y iPad con teclado)
+    @Published var isKeyboardConnected = false
+    @Published var showsKeyboardHelp = true
+    private var pressedMoveKeys = Set<GCKeyCode>()
+
+    private func setupKeyboard() {
+        NotificationCenter.default.addObserver(forName: .GCKeyboardDidConnect, object: nil, queue: .main) { [weak self] note in
+            if let kb = note.object as? GCKeyboard { self?.configureKeyboard(kb) }
+        }
+        NotificationCenter.default.addObserver(forName: .GCKeyboardDidDisconnect, object: nil, queue: .main) { [weak self] _ in
+            self?.isKeyboardConnected = false
+        }
+        if let kb = GCKeyboard.coalesced { configureKeyboard(kb) }
+    }
+
+    private func configureKeyboard(_ keyboard: GCKeyboard) {
+        isKeyboardConnected = true
+        keyboard.keyboardInput?.keyChangedHandler = { [weak self] _, _, keyCode, pressed in
+            DispatchQueue.main.async { self?.handleKey(keyCode, pressed: pressed) }
+        }
+    }
+
+    private func handleKey(_ key: GCKeyCode, pressed: Bool) {
+        let moveKeys: Set<GCKeyCode> = [.keyW, .keyA, .keyS, .keyD, .upArrow, .downArrow, .leftArrow, .rightArrow]
+        if moveKeys.contains(key) {
+            if pressed { pressedMoveKeys.insert(key) } else { pressedMoveKeys.remove(key) }
+            var x: CGFloat = 0, y: CGFloat = 0
+            // El joystick táctil usa coordenadas de pantalla (arriba = dy negativo)
+            if pressedMoveKeys.contains(.keyW) || pressedMoveKeys.contains(.upArrow) { y -= 1 }
+            if pressedMoveKeys.contains(.keyS) || pressedMoveKeys.contains(.downArrow) { y += 1 }
+            if pressedMoveKeys.contains(.keyD) || pressedMoveKeys.contains(.rightArrow) { x += 1 }
+            if pressedMoveKeys.contains(.keyA) || pressedMoveKeys.contains(.leftArrow) { x -= 1 }
+            let len = max(1, hypot(x, y))
+            joystick = CGVector(dx: x / len, dy: y / len)
+            return
+        }
+        guard pressed else { return }
+        switch key {
+        case .spacebar: requestJump()
+        case .one: heldTool = (heldTool == .flashlight ? .none : .flashlight)
+        case .two: heldTool = (heldTool == .laser ? .none : .laser)
+        case .three: heldTool = (heldTool == .mirror ? .none : .mirror)
+        case .keyE: toggleNearbyLight()
+        case .keyQ: toggleSlowMotion()
+        case .keyC: if isNearCoverRock || isCoverActive { isCoverActive.toggle() }
+        case .tab: withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { showsQuickScoreboard.toggle() }
+        case .keyM: if gameCenter.isInMatch { gameCenter.toggleMicrophone() }
+        case .keyH: withAnimation { showsKeyboardHelp.toggle() }
+        default: break
+        }
     }
 
     private func checkConnectedControllers() {
@@ -2959,7 +3083,7 @@ final class GameModel: ObservableObject {
         guard isAnyMultiplayerConnected else { return }
         let packet = LocalMatchPacket(
             kind: .lightSync,
-            peerID: multiplayer.localPeer.displayName,
+            peerID: localPlayerDisplayName,
             timestamp: Date().timeIntervalSince1970,
             lightStates: lightStates
         )
@@ -2972,6 +3096,14 @@ final class GameModel: ObservableObject {
     func updateLocalTransform(position: SIMD3<Float>, yaw: Float) {
         self.localPlayerPosition = position
         self.localPlayerYaw = yaw
+
+        if isAnyMultiplayerConnected {
+            let t = Date().timeIntervalSince1970
+            if t - lastPruneTime > 1.0 {
+                lastPruneTime = t
+                pruneSilentRemotePlayers()
+            }
+        }
 
         // 🍄 Capa de Escudo / Regeneración gradual (estilo Hongos Free Fire / Poción Fortnite)
         let now = Date().timeIntervalSince1970
@@ -3028,8 +3160,14 @@ final class GameModel: ObservableObject {
                 }
             }
         }
-        broadcastLocalState()
+        // 📡 Máx. 20 envíos/s: mandar cada frame (60-120 Hz) saturaba la red y hacía que el otro jugador se moviera a saltos
+        let sendNow = Date().timeIntervalSince1970
+        if sendNow - lastStateBroadcast >= 0.05 {
+            lastStateBroadcast = sendNow
+            broadcastLocalState()
+        }
     }
+    private var lastStateBroadcast: TimeInterval = 0
 
     func startSinglePlayerOrPrologue() {
         if !hasSeenIntroPrologue {
@@ -3040,6 +3178,7 @@ final class GameModel: ObservableObject {
     }
 
     func startGame(fromNetwork: Bool = false) {
+        departedPeers.removeAll()
         playerHealth = maxPlayerHealth
         playerShield = 100.0
         playerScore = 0
@@ -3166,7 +3305,7 @@ final class GameModel: ObservableObject {
         if !fromNetwork {
             let startPacket = LocalMatchPacket(
                 kind: .start,
-                peerID: multiplayer.localPeer.displayName,
+                peerID: localPlayerDisplayName,
                 mode: multiplayer.mode,
                 position: localPlayerPosition,
                 yaw: localPlayerYaw,
@@ -3194,7 +3333,7 @@ final class GameModel: ObservableObject {
         guard isAnyMultiplayerConnected else { return }
         let packet = LocalMatchPacket(
             kind: .state,
-            peerID: multiplayer.localPeer.displayName,
+            peerID: localPlayerDisplayName,
             mode: multiplayer.mode,
             timestamp: Date().timeIntervalSince1970,
             health: playerHealth,
@@ -3213,8 +3352,52 @@ final class GameModel: ObservableObject {
         if gameCenter.isInMatch { gameCenter.sendPacket(packet) }
     }
 
+    /// 🚪 Un jugador se fue (aviso de Game Center o 6 s sin señal): se quita del mapa y de la lista.
+    /// Al quitarlo, `isHost` se recalcula y el siguiente jugador toma el control de los enemigos,
+    /// así la partida no se congela si el que se fue era el anfitrión.
+    func handleRemotePlayerLeft(_ peerID: String) {
+        guard !departedPeers.contains(peerID) else { return }
+        departedPeers.insert(peerID)
+        remoteAgentsDict.removeValue(forKey: peerID)
+        if remotePlayerName == peerID {
+            remotePlayerIsFiringLaser = false
+            remotePlayerHeldTool = .flashlight
+            remotePlayerName = remoteAgentsDict.keys.sorted().first ?? ""
+        }
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) {
+            chestRewardBannerText = String(localized: "🚪 \(peerID) salió de la partida", bundle: .game)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in
+            withAnimation { self?.chestRewardBannerText = nil }
+        }
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        objectWillChange.send()
+    }
+
+    @Published var showsQuickScoreboard = false
+
+    func showTransientBanner(_ text: String, seconds: Double = 3.0) {
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) { chestRewardBannerText = text }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            withAnimation { if self?.chestRewardBannerText == text { self?.chestRewardBannerText = nil } }
+        }
+    }
+
+    /// Jugadores que salieron: no cuentan para equipos ni para elegir anfitrión.
+    var departedPeers = Set<String>()
+    private var lastPruneTime: TimeInterval = 0
+
+    /// Revisa jugadores que dejaron de enviar datos (cerraron la app o perdieron conexión).
+    func pruneSilentRemotePlayers() {
+        let now = Date().timeIntervalSince1970
+        for (id, agent) in remoteAgentsDict where now - agent.lastSeen > 6.0 {
+            handleRemotePlayerLeft(id)
+        }
+    }
+
     func handleMultiplayerPacket(_ packet: LocalMatchPacket) {
         if !packet.peerID.isEmpty && packet.peerID != localPlayerDisplayName {
+            departedPeers.remove(packet.peerID) // volvió a enviar datos: sigue en la partida
             remotePlayerName = packet.peerID
             var entry = remoteAgentsDict[packet.peerID] ?? RemoteAgentState(
                 peerID: packet.peerID,
@@ -3230,15 +3413,22 @@ final class GameModel: ObservableObject {
             if let isRec = packet.isRecovering { entry.isRecovering = isRec }
             if let prog = packet.recoveryProgress { entry.recoveryProgress = prog }
             if let hasC = packet.hasCore { entry.hasCore = hasC }
+            entry.lastSeen = Date().timeIntervalSince1970
+            // Solo los paquetes de estado traen el láser: otros paquetes (hello, luces…) no deben apagarlo
             if let isFiring = packet.isFiringLaser {
                 entry.isFiringLaser = isFiring
-                self.remotePlayerIsFiringLaser = isFiring
-            } else {
+            } else if packet.kind == .state {
                 entry.isFiringLaser = false
-                self.remotePlayerIsFiringLaser = false
             }
             entry.isSameTeam = isPeerOnSameTeam(packet.peerID)
             remoteAgentsDict[packet.peerID] = entry
+            // Mantener al jugador remoto "principal" al día (antes quedaba congelado en la posición inicial)
+            if packet.peerID == remotePlayerName {
+                remotePlayerPosition = entry.position
+                remotePlayerYaw = entry.yaw
+                remotePlayerIsFiringLaser = entry.isFiringLaser
+                if let tool = GameHeldTool(rawValue: entry.heldToolRaw) { remotePlayerHeldTool = tool }
+            }
         }
         if let tsRaw = packet.teamSizeRaw, let ts = MatchTeamSize(rawValue: tsRaw) {
             multiplayer.teamSize = ts
@@ -3466,7 +3656,7 @@ final class GameModel: ObservableObject {
         guard isAnyMultiplayerConnected else { return }
         let pkt = LocalMatchPacket(
             kind: .state,
-            peerID: multiplayer.localPeer.displayName,
+            peerID: localPlayerDisplayName,
             mode: multiplayer.mode,
             position: localPlayerPosition,
             yaw: localPlayerYaw,
@@ -3660,7 +3850,7 @@ final class GameModel: ObservableObject {
         let progress = Float(teammateRevivePumps) / 5.0
         let pkt = LocalMatchPacket(
             kind: .reviveProgress,
-            peerID: multiplayer.localPeer.displayName,
+            peerID: localPlayerDisplayName,
             mode: multiplayer.mode,
             timestamp: now,
             recoveryProgress: progress
@@ -3678,7 +3868,7 @@ final class GameModel: ObservableObject {
             gameCenter.unlockAchievement("achievement_coop_revive")
             let finishPkt = LocalMatchPacket(
                 kind: .reviveTeammate,
-                peerID: multiplayer.localPeer.displayName,
+                peerID: localPlayerDisplayName,
                 mode: multiplayer.mode,
                 timestamp: now
             )
@@ -3711,7 +3901,7 @@ final class GameModel: ObservableObject {
         if !fromNetwork && isAnyMultiplayerConnected {
             let packet = LocalMatchPacket(
                 kind: .teamDefeat,
-                peerID: multiplayer.localPeer.displayName,
+                peerID: localPlayerDisplayName,
                 mode: multiplayer.mode,
                 timestamp: Date().timeIntervalSince1970
             )
@@ -3752,7 +3942,7 @@ final class GameModel: ObservableObject {
         if !fromNetwork && isAnyMultiplayerConnected {
             let packet = LocalMatchPacket(
                 kind: .teamRestart,
-                peerID: multiplayer.localPeer.displayName,
+                peerID: localPlayerDisplayName,
                 mode: multiplayer.mode,
                 timestamp: Date().timeIntervalSince1970
             )
@@ -5494,6 +5684,25 @@ final class ChiptuneAudioEngine {
     private let slowMoTimePitch = AVAudioUnitTimePitch()
     private let slowMoFXNode = AVAudioPlayerNode()
     private let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!
+    // 🎧 Audio espacial 3D: entorno HRTF + voces mono posicionadas en el mundo del juego
+    private let environment = AVAudioEnvironmentNode()
+    private let monoFormat = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)!
+    private let spatialVoices: [AVAudioPlayerNode] = (0..<12).map { _ in AVAudioPlayerNode() }
+    private var nextSpatialVoice = 0
+    private var monoCache: [ObjectIdentifier: AVAudioPCMBuffer] = [:]
+    private var listenerPosition = SIMD3<Float>(0, 1.6, 0)
+    private var listenerUpdatePending = false
+    private var pendingListener: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>) = (.zero, SIMD3(0, 0, -1), SIMD3(0, 1, 0))
+    private let listenerLock = NSLock()
+    // 🔁 Emisores ambientales en bucle (posición fija o móvil en el mundo)
+    private let fountainEmitter = AVAudioPlayerNode()
+    private let bubbleDuctEmitter = AVAudioPlayerNode()
+    private let rainbowPortalEmitter = AVAudioPlayerNode()
+    private let abyssalPortalEmitter = AVAudioPlayerNode()
+    private let golemEmitter = AVAudioPlayerNode()
+    private var ambientEmitters: [AVAudioPlayerNode] { [fountainEmitter, bubbleDuctEmitter, rainbowPortalEmitter, abyssalPortalEmitter, golemEmitter] }
+    private var pendingGolem: SIMD3<Float>? = nil
+    private var golemVolume: Float = 0
     private let audioQueue = DispatchQueue(label: "com.codex.salonjoystick3d.audio", qos: .userInitiated)
     private var musicBuffer: AVAudioPCMBuffer?
     private var rainbowMusicBuffer: AVAudioPCMBuffer?
@@ -5565,8 +5774,11 @@ final class ChiptuneAudioEngine {
                 self.splashNode.stop()
                 self.landingNode.stop()
                 self.slowMoFXNode.stop()
+                self.spatialVoices.forEach { $0.stop() }
+                self.ambientEmitters.forEach { $0.pause() }
             } else {
                 guard self.started else { return }
+                self.ambientEmitters.forEach { $0.play() }
                 if self.musicEnabled {
                     self.musicNode.play()
                 }
@@ -5589,6 +5801,7 @@ final class ChiptuneAudioEngine {
             self.splashNode.stop()
             self.landingNode.stop()
             self.slowMoFXNode.stop()
+            self.spatialVoices.forEach { $0.stop() }
         }
     }
 
@@ -5661,6 +5874,7 @@ final class ChiptuneAudioEngine {
             self.effectsEnabled = enabled
             self.updateGlideVolume()
             self.landingNode.volume = enabled ? 1 : 0
+            self.refreshAmbientVolumes()
             if !enabled {
                 self.effectsNode.stop()
             }
@@ -5731,6 +5945,20 @@ final class ChiptuneAudioEngine {
                 engine.attach(underwaterEQ)
                 engine.attach(slowMoTimePitch)
                 engine.attach(slowMoFXNode)
+                engine.attach(environment)
+                spatialVoices.forEach { engine.attach($0) }
+                ambientEmitters.forEach { engine.attach($0) }
+
+                configureSpatialEnvironment()
+                for voice in spatialVoices + ambientEmitters {
+                    engine.connect(voice, to: environment, format: monoFormat)
+                    voice.renderingAlgorithm = .HRTFHQ
+                    voice.sourceMode = .pointSource
+                    voice.reverbBlend = 0
+                    voice.obstruction = 0
+                    voice.occlusion = 0
+                }
+                engine.connect(environment, to: masterMixer, format: format)
 
                 engine.connect(musicNode, to: masterMixer, format: format)
                 engine.connect(glideNode, to: masterMixer, format: format)
@@ -5767,8 +5995,273 @@ final class ChiptuneAudioEngine {
                 glideNode.scheduleBuffer(glideBuffer, at: nil, options: .loops)
                 glideNode.play()
             }
+            startAmbientEmitters()
         } catch {
             print("Audio engine could not start: \(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - 🎧 Audio espacial 3D
+
+    private func configureSpatialEnvironment() {
+        let att = environment.distanceAttenuationParameters
+        att.distanceAttenuationModel = .inverse
+        att.referenceDistance = 1.6
+        att.maximumDistance = 45
+        att.rolloffFactor = 0.9
+        let reverb = environment.reverbParameters
+        reverb.enable = true
+        reverb.loadFactoryReverbPreset(.smallRoom)
+        reverb.level = -22
+        environment.outputType = .auto // Auriculares → HRTF binaural; altavoz → estéreo
+        if #available(iOS 18.0, *) {
+            environment.isListenerHeadTrackingEnabled = true // AirPods: el sonido queda anclado al mundo al girar la cabeza
+        }
+        environment.listenerPosition = AVAudio3DPoint(x: 0, y: 1.6, z: 0)
+    }
+
+    // MARK: 🔁 Ambientes 3D: fuente, conducto de burbujas, portales y Gólem
+
+    private func startAmbientEmitters() {
+        let setups: [(AVAudioPlayerNode, AVAudioPCMBuffer?, SIMD3<Float>, Float, Float)] = [
+            (fountainEmitter, makeWaterRushLoop(brightness: 0.75), SIMD3(0, 0.9, 64.0), 0.55, 0.25),
+            (bubbleDuctEmitter, makeWaterRushLoop(brightness: 0.35, bubbles: true), SIMD3(0, -3.0, 64.0), 0.6, 0.35),
+            (rainbowPortalEmitter, makePortalHumLoop(base: 110, shimmer: 1.0), SIMD3(0, 2.3, 17.4), 0.5, 0.3),
+            (abyssalPortalEmitter, makePortalHumLoop(base: 73.4, shimmer: 0.55), SIMD3(0, -7.8, 17.8), 0.55, 0.4),
+            (golemEmitter, makeGolemRumbleLoop(), SIMD3(0, -50, 0), 0, 0.2)
+        ]
+        for (node, buffer, pos, vol, rev) in setups {
+            guard let buffer else { continue }
+            node.position = AVAudio3DPoint(x: pos.x, y: pos.y, z: pos.z)
+            node.volume = effectsEnabled ? vol : 0
+            node.reverbBlend = usingHeadphones ? rev * 0.4 : 0
+            node.scheduleBuffer(buffer, at: nil, options: .loops)
+            node.play()
+        }
+    }
+
+    private func refreshAmbientVolumes() {
+        let on = effectsEnabled
+        fountainEmitter.volume = on ? 0.55 : 0
+        bubbleDuctEmitter.volume = on ? 0.6 : 0
+        rainbowPortalEmitter.volume = on ? 0.5 : 0
+        abyssalPortalEmitter.volume = on ? 0.55 : 0
+        golemEmitter.volume = on ? golemVolume : 0
+    }
+
+    /// Bucle de agua corriendo: ruido rosa filtrado con oleaje lento (y burbujas opcionales). Mono, 4 s sin cortes.
+    private func makeWaterRushLoop(brightness: Float, bubbles: Bool = false) -> AVAudioPCMBuffer? {
+        let sr = monoFormat.sampleRate, n = Int(sr * 4.0)
+        guard let buf = AVAudioPCMBuffer(pcmFormat: monoFormat, frameCapacity: AVAudioFrameCount(n)), let d = buf.floatChannelData?[0] else { return nil }
+        var b0: Float = 0, b1: Float = 0, b2: Float = 0, lp: Float = 0
+        var rng = SystemRandomNumberGenerator()
+        let cutoff = 0.08 + brightness * 0.5
+        var bubblePhase: Float = 0, bubbleFreq: Float = 0, bubbleEnv: Float = 0
+        for i in 0..<n {
+            let w = Float.random(in: -1...1, using: &rng)
+            b0 = 0.997 * b0 + w * 0.029; b1 = 0.985 * b1 + w * 0.032; b2 = 0.95 * b2 + w * 0.048
+            let pink = b0 + b1 + b2 + w * 0.02
+            lp += (pink - lp) * cutoff
+            let t = Float(i) / Float(sr)
+            let surge = 0.78 + 0.14 * sin(2 * .pi * 0.5 * t) + 0.08 * sin(2 * .pi * 1.25 * t + 1.3)
+            var s = lp * surge * 2.2
+            if bubbles {
+                if bubbleEnv < 0.01 && Float.random(in: 0...1, using: &rng) < 0.0009 {
+                    bubbleEnv = 1; bubbleFreq = Float.random(in: 380...900, using: &rng)
+                }
+                bubbleFreq *= 1.00004; bubbleEnv *= 0.9993
+                bubblePhase += 2 * .pi * bubbleFreq / Float(sr)
+                s += sin(bubblePhase) * bubbleEnv * 0.18
+            }
+            d[i] = s
+        }
+        // Fundido cruzado de 0.25 s entre final e inicio para un bucle perfecto
+        let fade = Int(sr * 0.25)
+        for i in 0..<fade {
+            let a = Float(i) / Float(fade)
+            d[i] = d[i] * a + d[n - fade + i] * (1 - a)
+        }
+        buf.frameLength = AVAudioFrameCount(n - fade)
+        return buf
+    }
+
+    /// Zumbido mágico de portal: acorde con batido lento + brillo de campanitas. Frecuencias múltiplos de 0.25 Hz → bucle exacto de 4 s.
+    private func makePortalHumLoop(base: Double, shimmer: Float) -> AVAudioPCMBuffer? {
+        let sr = monoFormat.sampleRate, n = Int(sr * 4.0)
+        guard let buf = AVAudioPCMBuffer(pcmFormat: monoFormat, frameCapacity: AVAudioFrameCount(n)), let d = buf.floatChannelData?[0] else { return nil }
+        let q: (Double) -> Double = { ($0 * 4).rounded() / 4 }
+        let partials: [(Double, Float)] = [(q(base), 0.30), (q(base + 0.5), 0.22), (q(base * 1.5), 0.16), (q(base * 2), 0.12), (q(base * 2.0 + 0.75), 0.08)]
+        let sparkles: [Double] = [q(base * 8), q(base * 10), q(base * 12), q(base * 15)]
+        for i in 0..<n {
+            let t = Double(i) / sr
+            var s: Float = 0
+            for (f, a) in partials { s += Float(sin(2 * .pi * f * t)) * a }
+            let swell = Float(0.75 + 0.25 * sin(2 * .pi * 0.5 * t))
+            var sp: Float = 0
+            for (k, f) in sparkles.enumerated() {
+                let gate = max(0, sin(2 * .pi * 0.25 * t * Double(k + 1) + Double(k)))
+                sp += Float(sin(2 * .pi * f * t) * pow(gate, 6)) * 0.05
+            }
+            d[i] = (s * swell + sp * shimmer) * 0.9
+        }
+        buf.frameLength = AVAudioFrameCount(n)
+        return buf
+    }
+
+    /// Gólem Colosal: rugido grave continuo + pisadas pesadas cada segundo. Bucle de 4 s.
+    private func makeGolemRumbleLoop() -> AVAudioPCMBuffer? {
+        let sr = monoFormat.sampleRate, n = Int(sr * 4.0)
+        guard let buf = AVAudioPCMBuffer(pcmFormat: monoFormat, frameCapacity: AVAudioFrameCount(n)), let d = buf.floatChannelData?[0] else { return nil }
+        var lp: Float = 0
+        var rng = SystemRandomNumberGenerator()
+        for i in 0..<n {
+            let t = Float(i) / Float(sr)
+            lp += (Float.random(in: -1...1, using: &rng) - lp) * 0.012
+            let growl = (sin(2 * .pi * 41 * t) * 0.35 + sin(2 * .pi * 55.25 * t) * 0.25) * (0.7 + 0.3 * sin(2 * .pi * 0.75 * t))
+            let stepT = t.truncatingRemainder(dividingBy: 1.0)
+            let thump = sin(2 * .pi * (62 - 30 * stepT) * stepT) * exp(-stepT * 14) * 0.9
+            let crunch = lp * exp(-stepT * 22) * 3.0
+            d[i] = (growl * 0.55 + lp * 1.6 + thump + crunch) * 0.8
+        }
+        buf.frameLength = AVAudioFrameCount(n)
+        return buf
+    }
+
+    /// Llamado cada frame desde el renderer con la cámara activa (1ª o 3ª persona).
+    /// `golem`: posición del Gólem Colosal si está vivo en escena, o nil.
+    func updateListener(position: SIMD3<Float>, forward: SIMD3<Float>, up: SIMD3<Float>, golem: SIMD3<Float>? = nil) {
+        listenerLock.lock()
+        pendingListener = (position, forward, up)
+        pendingGolem = golem
+        let alreadyQueued = listenerUpdatePending
+        listenerUpdatePending = true
+        listenerLock.unlock()
+        guard !alreadyQueued else { return }
+        audioQueue.async { [weak self] in
+            guard let self else { return }
+            self.listenerLock.lock()
+            let (p, f, u) = self.pendingListener
+            let golem = self.pendingGolem
+            self.listenerUpdatePending = false
+            self.listenerLock.unlock()
+            if let g = golem {
+                self.golemEmitter.position = AVAudio3DPoint(x: g.x, y: g.y + 1.4, z: g.z)
+                self.golemVolume = min(1.0, self.golemVolume + 0.05) // aparición suave
+            } else {
+                self.golemVolume = max(0, self.golemVolume - 0.08)
+            }
+            self.golemEmitter.volume = self.effectsEnabled ? self.golemVolume : 0
+            self.listenerPosition = p
+            self.environment.listenerPosition = AVAudio3DPoint(x: p.x, y: p.y, z: p.z)
+            self.environment.listenerVectorOrientation = AVAudio3DVectorOrientation(
+                forward: AVAudio3DVector(x: f.x, y: f.y, z: f.z),
+                up: AVAudio3DVector(x: u.x, y: u.y, z: u.z))
+        }
+    }
+
+    private var usingHeadphones: Bool {
+        let headphonePorts: Set<AVAudioSession.Port> = [.headphones, .bluetoothA2DP, .bluetoothLE, .bluetoothHFP, .usbAudio]
+        return AVAudioSession.sharedInstance().currentRoute.outputs.contains { headphonePorts.contains($0.portType) }
+    }
+
+    private func monoVersion(of buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        let key = ObjectIdentifier(buffer)
+        if let cached = monoCache[key] { return cached }
+        guard let src = buffer.floatChannelData,
+              let mono = AVAudioPCMBuffer(pcmFormat: monoFormat, frameCapacity: buffer.frameLength),
+              let dst = mono.floatChannelData else { return nil }
+        let n = Int(buffer.frameLength)
+        let chs = Int(buffer.format.channelCount)
+        for i in 0..<n {
+            var s: Float = 0
+            for c in 0..<chs { s += src[c][i] }
+            dst[0][i] = s / Float(chs) * 1.25
+        }
+        mono.frameLength = buffer.frameLength
+        monoCache[key] = mono
+        return mono
+    }
+
+    /// Reproduce un buffer desde un punto del mundo. Debe llamarse dentro de audioQueue.
+    private func playSpatial(_ buffer: AVAudioPCMBuffer?, at position: SIMD3<Float>, volume: Float, rate: Float = 1.0, reverb: Float = 0.22) {
+        guard started, !isPaused, let buffer, let mono = monoVersion(of: buffer) else { return }
+        let voice = spatialVoices[nextSpatialVoice % spatialVoices.count]
+        nextSpatialVoice += 1
+        voice.stop()
+        voice.position = AVAudio3DPoint(x: position.x, y: position.y, z: position.z)
+        voice.volume = volume
+        voice.rate = rate
+        // Eco solo con audífonos y muy sutil; en el altavoz del iPhone suena seco y limpio
+        voice.reverbBlend = usingHeadphones ? (isInUnderwaterZone ? 0.25 : reverb * 0.4) : 0
+        voice.scheduleBuffer(mono, at: nil)
+        voice.play()
+    }
+
+    /// Un enemigo enciende su láser: se oye desde su mano, a su distancia real.
+    func playBotLaserFire(at position: SIMD3<Float>) {
+        audioQueue.async { [weak self] in
+            guard let self, self.effectsEnabled else { return }
+            self.playSpatial(self.laserIgnitionBuffer, at: position, volume: 0.85, rate: 0.82)
+        }
+    }
+
+    /// 👣 Pasos de otro jugador: suaves, en 3D, alternando tono para que no suenen repetitivos.
+    func playRemoteFootstep(at position: SIMD3<Float>, inWater: Bool) {
+        audioQueue.async { [weak self] in
+            guard let self else { return }
+            if inWater {
+                guard self.waterEnabled, !self.splashBuffers.isEmpty else { return }
+                let buf = self.splashBuffers[self.nextSplash % self.splashBuffers.count]
+                self.nextSplash += 1
+                self.playSpatial(buf, at: position, volume: 0.35, rate: 1.15, reverb: 0.1)
+            } else {
+                guard self.effectsEnabled, !self.landingBuffers.isEmpty else { return }
+                let buf = self.landingBuffers[self.nextLanding % self.landingBuffers.count]
+                self.nextLanding += 1
+                self.playSpatial(buf, at: position, volume: 0.55, rate: Float.random(in: 1.25...1.45), reverb: 0.1)
+            }
+        }
+    }
+
+    /// Impacto recibido: suena del lado desde el que te disparan (a ~1.2 m de tu cabeza).
+    func playLaserPlayerHitSound(from source: SIMD3<Float>) {
+        audioQueue.async { [weak self] in
+            guard let self, self.effectsEnabled else { return }
+            var dir = source - self.listenerPosition
+            if simd_length_squared(dir) < 0.0001 { dir = SIMD3(0, 0, -1) }
+            let pos = self.listenerPosition + simd_normalize(dir) * 1.2
+            self.playSpatial(self.laserPlayerHitBuffer, at: pos, volume: 0.7, reverb: 0.08)
+        }
+    }
+
+    /// Tu láser golpea a un enemigo: el impacto suena donde está él.
+    func playEnemyHitSound(at position: SIMD3<Float>) {
+        audioQueue.async { [weak self] in
+            guard let self, self.effectsEnabled else { return }
+            self.playSpatial(self.laserPlayerHitBuffer, at: position, volume: 0.9, rate: 1.12)
+        }
+    }
+
+    func playLightsaberDefeatSound(at position: SIMD3<Float>) {
+        audioQueue.async { [weak self] in
+            guard let self, self.effectsEnabled else { return }
+            self.playSpatial(self.lightsaberDefeatBuffer, at: position, volume: 1.0, reverb: 0.3)
+        }
+    }
+
+    func playLaserReflectionSound(at position: SIMD3<Float>) {
+        audioQueue.async { [weak self] in
+            guard let self, self.effectsEnabled else { return }
+            self.playSpatial(self.laserReflectionBuffer, at: position, volume: 0.8)
+        }
+    }
+
+    func playWaterDisturbance(intensity: Float, at position: SIMD3<Float>) {
+        audioQueue.async { [weak self] in
+            guard let self, self.waterEnabled, !self.splashBuffers.isEmpty else { return }
+            let buf = self.splashBuffers[self.nextSplash % self.splashBuffers.count]
+            self.nextSplash += 1
+            self.playSpatial(buf, at: position, volume: 0.45 + max(0, min(1, intensity)) * 0.3)
         }
     }
 
@@ -7267,21 +7760,32 @@ struct TacticalMinimapView: View {
                 }
             }
 
-            // 6. Compañero de Equipo Multijugador (Punto Verde)
-            if model.isAnyMultiplayerConnected {
-                let dx = CGFloat(model.remotePlayerPosition.x - playerPos.x) * pxPerMeter
-                let dz = CGFloat(model.remotePlayerPosition.z - playerPos.z) * pxPerMeter
-                let dist = sqrt(dx * dx + dz * dz)
+            // 6. Jugadores remotos: verde = tu equipo, naranja = rival. Con inicial del nombre en vista completa.
+            ForEach(model.sortedRemoteAgents) { agent in
+                let pos = agent.smoothedPosition ?? agent.position
+                let dx = CGFloat(pos.x - playerPos.x) * pxPerMeter
+                let dz = CGFloat(pos.z - playerPos.z) * pxPerMeter
+                let dist = max(0.001, sqrt(dx * dx + dz * dz))
                 let maxRadarR = radius - 7
                 let isClamped = dist > maxRadarR
                 let finalDx = isClamped ? (dx / dist) * maxRadarR : dx
                 let finalDz = isClamped ? (dz / dist) * maxRadarR : dz
+                let tint: Color = agent.isSameTeam ? .green : .orange
+                let talking = model.gameCenter.talkingPlayers.contains(agent.peerID)
 
-                Circle()
-                    .fill(Color.green)
-                    .frame(width: isClamped ? 5 : 7, height: isClamped ? 5 : 7)
-                    .shadow(color: .green.opacity(0.9), radius: 3)
-                    .position(x: radius + finalDx, y: radius + finalDz)
+                ZStack {
+                    Circle()
+                        .fill(tint)
+                        .frame(width: isClamped ? 6 : (isFullView ? 11 : 8), height: isClamped ? 6 : (isFullView ? 11 : 8))
+                        .overlay(Circle().stroke(talking ? Color.white : Color.black.opacity(0.6), lineWidth: talking ? 2 : 1))
+                        .shadow(color: tint.opacity(0.9), radius: 3)
+                    if isFullView && !isClamped {
+                        Text(String(agent.peerID.prefix(1)).uppercased())
+                            .font(.system(size: 7, weight: .black))
+                            .foregroundStyle(.black)
+                    }
+                }
+                .position(x: radius + finalDx, y: radius + finalDz)
             }
 
             // 7. Jugador Local en el Centro con Flecha Direccional de Vista
@@ -12413,5 +12917,111 @@ private struct ActiveReflectorPuzzleView: View {
         .onDisappear {
             timer?.invalidate()
         }
+    }
+}
+
+
+/// 📊 Marcador rápido de la partida: oleada, enemigos, puntos y estado de cada jugador.
+struct QuickScoreboardView: View {
+    @ObservedObject var model: GameModel
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Text("MARCADOR")
+                    .font(.system(size: 15, weight: .black, design: .monospaced))
+                Spacer()
+                Button {
+                    withAnimation { model.showsQuickScoreboard = false }
+                } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 20))
+                }
+                .accessibilityLabel(Text("Cerrar"))
+            }
+            .foregroundStyle(.white)
+
+            HStack(spacing: 14) {
+                stat(String(localized: "OLEADA", bundle: .game), "\(model.currentWave)", .red)
+                stat(String(localized: "RESTANTES", bundle: .game), "\(model.botsRemainingInWave)/\(model.totalBotsInWave)", .orange)
+                stat(String(localized: "SLOW-MO", bundle: .game), "\(Int(model.slowMoReserve.rounded()))s", .cyan)
+                if model.isAnyMultiplayerConnected && model.multiplayer.mode == .cooperative {
+                    stat(String(localized: "BAJAS", bundle: .game), "\(model.coopDeaths)", .purple)
+                }
+            }
+
+            Divider().background(Color.white.opacity(0.3))
+
+            VStack(spacing: 6) {
+                row(name: model.localPlayerDisplayName + " " + String(localized: "(tú)", bundle: .game),
+                    score: model.playerScore, health: model.playerHealth, tint: .cyan, talking: model.gameCenter.isMicrophoneOn)
+                ForEach(model.sortedRemoteAgents) { agent in
+                    row(name: agent.peerID, score: agent.score, health: agent.health,
+                        tint: agent.isSameTeam ? .green : .orange,
+                        talking: model.gameCenter.talkingPlayers.contains(agent.peerID))
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: 420)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.5), lineWidth: 1))
+        .padding(.horizontal, 16)
+        .onTapGesture { withAnimation { model.showsQuickScoreboard = false } }
+    }
+
+    private func stat(_ title: String, _ value: String, _ tint: Color) -> some View {
+        VStack(spacing: 2) {
+            Text(title).font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundStyle(.white.opacity(0.75))
+            Text(value).font(.system(size: 20, weight: .black, design: .monospaced)).foregroundStyle(tint)
+        }
+    }
+
+    private func row(name: String, score: Int, health: Float, tint: Color, talking: Bool) -> some View {
+        HStack(spacing: 8) {
+            Circle().fill(tint).frame(width: 9, height: 9)
+            Text(name).font(.system(size: 13, weight: .bold)).foregroundStyle(.white).lineLimit(1)
+            if talking {
+                Image(systemName: "waveform").font(.system(size: 11, weight: .bold)).foregroundStyle(.green)
+            }
+            Spacer()
+            Text("\(Int(max(0, health)))%")
+                .font(.system(size: 12, weight: .bold, design: .monospaced))
+                .foregroundStyle(health > 30 ? Color.green : Color.red)
+                .frame(width: 46, alignment: .trailing)
+            Text("\(score)")
+                .font(.system(size: 14, weight: .black, design: .monospaced))
+                .foregroundStyle(.yellow)
+                .frame(width: 70, alignment: .trailing)
+        }
+    }
+}
+
+
+/// ⌨️ Leyenda compacta de controles de teclado.
+struct KeyboardHelpView: View {
+    private let rows: [(String, LocalizedStringKey)] = [
+        ("W A S D", "Moverse"), ("Arrastrar", "Cámara"), ("Espacio", "Saltar"),
+        ("1 · 2 · 3", "Linterna · Láser · Espejo"), ("E", "Encender luz"), ("Q", "Slow-Mo"),
+        ("C", "Cubrirse"), ("Tab", "Marcador"), ("M", "Micrófono"), ("H", "Ocultar guía")
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(rows, id: \.0) { key, action in
+                HStack(spacing: 6) {
+                    Text(key)
+                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(Color.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 4))
+                    Text(action)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+            }
+        }
+        .padding(8)
+        .background(Color.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
     }
 }

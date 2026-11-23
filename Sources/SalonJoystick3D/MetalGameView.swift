@@ -14,6 +14,25 @@ private final class PointResolutionMTKView: MTKView {
         updateDrawableSize()
     }
 
+    // ⌨️ El juego lee el teclado con GameController; aquí solo "consumimos" las teclas
+    // para que macOS no haga el sonido de error (beep) en cada pulsación.
+    override var canBecomeFirstResponder: Bool { true }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { DispatchQueue.main.async { [weak self] in self?.becomeFirstResponder() } }
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if presses.contains(where: { $0.key != nil }) { return }
+        super.pressesBegan(presses, with: event)
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if presses.contains(where: { $0.key != nil }) { return }
+        super.pressesEnded(presses, with: event)
+    }
+
     private func updateDrawableSize() {
         drawableSize = CGSize(
             width: max(1, (bounds.width * renderScale).rounded()),
@@ -48,6 +67,8 @@ struct MetalGameView: UIViewRepresentable {
         pan.minimumNumberOfTouches = 1
         pan.maximumNumberOfTouches = 1
         pan.cancelsTouchesInView = false
+        // 🖱️ Mac/iPad: deslizar dos dedos en el trackpad (o la rueda del mouse) también mueve la cámara
+        pan.allowedScrollTypesMask = .all
         view.addGestureRecognizer(pan)
 
         let doubleTap = UITapGestureRecognizer(
@@ -97,6 +118,11 @@ struct MetalGameView: UIViewRepresentable {
                 Task { @MainActor in
                     if model?.mirrorHeat != heat { model?.mirrorHeat = heat }
                     if model?.mirrorOverheated != overheated { model?.mirrorOverheated = overheated }
+                }
+            }
+            renderer.onCoverExitRequested = { [weak model] in
+                Task { @MainActor in
+                    model?.isCoverActive = false
                 }
             }
             renderer.onCoverStatusUpdate = { [weak model] isNear in
