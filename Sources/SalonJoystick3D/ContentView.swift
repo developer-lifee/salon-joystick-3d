@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import AVKit
 import Metal
 import StoreKit
 import Combine
@@ -10871,13 +10872,6 @@ struct WarpCircleButton: View {
             .foregroundStyle(model.showsLightRadialMenu ? .black : Color.cyan)
             .frame(width: 48, height: 48)
             .background(
-                model.showsLightRadialMenu
-                    .font(.system(size: 7, weight: .black, design: .monospaced))
-            }
-            .foregroundStyle(model.showsLightRadialMenu ? .black : Color.cyan)
-            .frame(width: 48, height: 48)
-            .background(
-                model.showsLightRadialMenu
                     ? AnyShapeStyle(Color.cyan)
                     : AnyShapeStyle(Color.black.opacity(0.65)),
                 in: Circle()
@@ -12288,11 +12282,100 @@ struct CinematicPrologueView: View {
     }
 }
 
+private final class EpiloguePlayerContainerView: UIView {
+    override static var layerClass: AnyClass { AVPlayerLayer.self }
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+}
+
+private struct EpilogueVideoPlayerView: UIViewRepresentable {
+    let url: URL
+    let onActChanged: (Int) -> Void
+    let onFinished: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onActChanged: onActChanged, onFinished: onFinished)
+    }
+
+    func makeUIView(context: Context) -> EpiloguePlayerContainerView {
+        let view = EpiloguePlayerContainerView()
+        view.backgroundColor = .black
+        let player = AVPlayer(url: url)
+        player.actionAtItemEnd = .pause
+        view.playerLayer.player = player
+        view.playerLayer.videoGravity = .resizeAspectFill
+        context.coordinator.attach(to: player)
+        player.play()
+        return view
+    }
+
+    func updateUIView(_ uiView: EpiloguePlayerContainerView, context: Context) {}
+
+    static func dismantleUIView(_ uiView: EpiloguePlayerContainerView, coordinator: Coordinator) {
+        coordinator.detach()
+        uiView.playerLayer.player?.pause()
+        uiView.playerLayer.player = nil
+    }
+
+    final class Coordinator: NSObject {
+        private var player: AVPlayer?
+        private var timeObserver: Any?
+        private var endObserver: NSObjectProtocol?
+        private var lastAct: Int = -1
+        private let onActChanged: (Int) -> Void
+        private let onFinished: () -> Void
+
+        init(onActChanged: @escaping (Int) -> Void, onFinished: @escaping () -> Void) {
+            self.onActChanged = onActChanged
+            self.onFinished = onFinished
+        }
+
+        func attach(to player: AVPlayer) {
+            self.player = player
+            let interval = CMTime(seconds: 0.2, preferredTimescale: 600)
+            timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
+                guard let self else { return }
+                let sec = CMTimeGetSeconds(time)
+                let act = sec < 5.0 ? 0 : (sec < 10.0 ? 1 : 2)
+                if act != self.lastAct {
+                    self.lastAct = act
+                    self.onActChanged(act)
+                }
+            }
+            if let item = player.currentItem {
+                endObserver = NotificationCenter.default.addObserver(
+                    forName: .AVPlayerItemDidPlayToEndTime,
+                    object: item,
+                    queue: .main
+                ) { [weak self] _ in
+                    self?.onFinished()
+                }
+            }
+        }
+
+        func detach() {
+            if let timeObserver, let player {
+                player.removeTimeObserver(timeObserver)
+            }
+            timeObserver = nil
+            if let endObserver {
+                NotificationCenter.default.removeObserver(endObserver)
+            }
+            endObserver = nil
+            player = nil
+        }
+    }
+}
+
 struct CampaignVictoryModalView: View {
     @ObservedObject var model: GameModel
     @State private var epilogueIndex: Int = 0
     @State private var showingSummary: Bool = false
     @State private var kenBurnsActive: Bool = false
+    @State private var spokenVideoActs: Set<Int> = []
+
+    private var epilogueVideoURL: URL? {
+        Bundle.main.url(forResource: "LumiEpilogue3D", withExtension: "mp4")
+    }
 
     private struct EpilogueSlide {
         let imageName: String
@@ -12326,7 +12409,93 @@ struct CampaignVictoryModalView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            if !showingSummary, slides.indices.contains(epilogueIndex) {
+            if !showingSummary, let videoURL = epilogueVideoURL, slides.indices.contains(epilogueIndex) {
+                let slide = slides[epilogueIndex]
+                EpilogueVideoPlayerView(
+                    url: videoURL,
+                    onActChanged: { act in
+                        withAnimation(.easeInOut(duration: 0.35)) {
+                            epilogueIndex = act
+                        }
+                        if model.footstepsEnabled, !spokenVideoActs.contains(act), slides.indices.contains(act) {
+                            spokenVideoActs.insert(act)
+                            let s = slides[act]
+                            StoryVoiceNarrator.shared.speak("\(s.title). \(s.caption)", languageCode: model.effectiveLanguageCode, isBoss: false)
+                        }
+                    },
+                    onFinished: {
+                        StoryVoiceNarrator.shared.stop()
+                        withAnimation(.easeInOut(duration: 0.45)) {
+                            showingSummary = true
+                        }
+                    }
+                )
+                .ignoresSafeArea()
+
+                LinearGradient(
+                    colors: [Color.black.opacity(0.50), Color.clear, Color.black.opacity(0.84)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+
+                VStack {
+                    HStack {
+                        HStack(spacing: 6) {
+                            ForEach(0..<slides.count, id: \.self) { idx in
+                                Capsule()
+                                    .fill(idx <= epilogueIndex ? Color.yellow : Color.white.opacity(0.28))
+                                    .frame(width: idx == epilogueIndex ? 28 : 12, height: 4)
+                            }
+                        }
+                        Spacer()
+                        Button {
+                            StoryVoiceNarrator.shared.stop()
+                            withAnimation(.easeInOut(duration: 0.35)) {
+                                showingSummary = true
+                            }
+                        } label: {
+                            Text("Omitir")
+                                .font(.system(size: 12, weight: .bold, design: .rounded))
+                                .foregroundStyle(.white.opacity(0.88))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 6)
+                                .background(Color.black.opacity(0.55), in: Capsule())
+                                .overlay(Capsule().stroke(Color.white.opacity(0.25), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.top, 18)
+
+                    Spacer()
+
+                    VStack(spacing: 8) {
+                        Text(slide.chapterLabel)
+                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                            .foregroundStyle(.cyan)
+                            .tracking(1.6)
+                        Text(slide.title)
+                            .font(.system(size: 25, weight: .black, design: .serif))
+                            .foregroundStyle(LinearGradient(colors: [.white, .yellow], startPoint: .top, endPoint: .bottom))
+                            .multilineTextAlignment(.center)
+                        Text(slide.caption)
+                            .font(.system(size: 14, weight: .medium, design: .serif))
+                            .foregroundStyle(.white.opacity(0.94))
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 560)
+                    }
+                    .id(epilogueIndex)
+                    .transition(.opacity)
+                    .padding(.horizontal, 28)
+                    .padding(.bottom, 26)
+                    .allowsHitTesting(false)
+                }
+                .onDisappear {
+                    StoryVoiceNarrator.shared.stop()
+                }
+            } else if !showingSummary, slides.indices.contains(epilogueIndex) {
                 let slide = slides[epilogueIndex]
                 GeometryReader { geo in
                     Image(slide.imageName)
