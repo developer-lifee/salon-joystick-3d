@@ -1305,24 +1305,6 @@ struct ContentView: View {
                 .allowsHitTesting(false)
             }
 
-            // 💨💫 Técnicas de la Crónica de Lumi (solo aparecen al desbloquearlas)
-            if model.gameState == .playing && !model.isDefeated && (model.hasChronicleReward(.dash) || model.hasChronicleReward(.lightPulse)) {
-                HStack {
-                    Spacer()
-                    VStack(spacing: 12) {
-                        if model.hasChronicleReward(.dash) {
-                            TechniqueButton(icon: "wind", label: "ESQUIVE", tint: .cyan, cooldown: model.dashCooldownRemaining, total: 2.5) { model.requestDash() }
-                        }
-                        if model.hasChronicleReward(.lightPulse) {
-                            TechniqueButton(icon: "sun.max.fill", label: "PULSO", tint: .yellow, cooldown: model.pulseCooldownRemaining, total: 18) { model.requestLightPulse() }
-                        }
-                    }
-                    .padding(.trailing, 14)
-                }
-                .frame(maxHeight: .infinity, alignment: .center)
-                .offset(y: -30)
-            }
-
             // 📊 Marcador rápido (toca la píldora de OLEADA para abrir/cerrar)
             if model.showsQuickScoreboard {
                 QuickScoreboardView(model: model)
@@ -1402,8 +1384,20 @@ struct ContentView: View {
                         .transition(.scale.combined(with: .opacity))
                     }
 
-                    // Bar 1: Action & Skill Buttons (Acción Contextual, Slow-Mo, Warp) - Estilo Circular Neón
+                    // Bar 1: Action & Skill Buttons (Técnicas, Acción Contextual, Slow-Mo, Blink) - Estilo Circular Neón
                     HStack(spacing: 8) {
+                        if model.gameState == .playing && !model.isDefeated && model.hasChronicleReward(.dash) {
+                            TechniqueButton(icon: "wind", label: "ESQUIVE", tint: .cyan, cooldown: model.dashCooldownRemaining, total: 2.5) {
+                                model.requestDash()
+                            }
+                        }
+
+                        if model.gameState == .playing && !model.isDefeated && model.hasChronicleReward(.lightPulse) {
+                            TechniqueButton(icon: "sun.max.fill", label: "PULSO", tint: .yellow, cooldown: model.pulseCooldownRemaining, total: 18) {
+                                model.requestLightPulse()
+                            }
+                        }
+
                         ContextualActionCircleButton(model: model, dimmerFixture: $dimmerFixture)
                             .opacity(model.hudActionOpacity)
                             .disabled(model.isDefeated || model.gameState != .playing)
@@ -1436,7 +1430,7 @@ struct ContentView: View {
                             .modifier(HUDDraggableModifier(
                                 isEditing: model.isEditingHUDLayout,
                                 isSelected: model.selectedHUDGroup == 7,
-                                label: String(localized: "⚡ WARP", bundle: .game),
+                                label: String(localized: "⚡ BLINK", bundle: .game),
                                 offsetX: $model.hudWarpX,
                                 offsetY: $model.hudWarpY,
                                 scale: model.hudWarpScale,
@@ -10872,6 +10866,12 @@ struct WarpCircleButton: View {
                 Image(systemName: "bolt.shield.fill")
                     .font(.system(size: 16, weight: .bold))
                 Text("BLINK")
+                    .font(.system(size: 7, weight: .black, design: .monospaced))
+            }
+            .foregroundStyle(model.showsLightRadialMenu ? .black : Color.cyan)
+            .frame(width: 48, height: 48)
+            .background(
+                model.showsLightRadialMenu
                     .font(.system(size: 7, weight: .black, design: .monospaced))
             }
             .foregroundStyle(model.showsLightRadialMenu ? .black : Color.cyan)
