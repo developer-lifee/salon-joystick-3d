@@ -441,6 +441,8 @@ struct MetalGameView: UIViewRepresentable {
         if let r = context.coordinator.renderer {
             r.difficultyLevel = model.difficultyLevel
             r.checkpointStartWave = model.isAnyMultiplayerConnected ? 1 : model.campaignCheckpointWave
+            r.checkpointStartScore = model.isAnyMultiplayerConnected ? 0 : model.activeSaveSlot.score
+            r.checkpointOpenedChestIDs = model.isAnyMultiplayerConnected ? [] : model.activeSaveSlot.openedChestIDs
             r.laserDamageMultiplier = model.laserDamageMultiplier
             r.mirrorCoolingMultiplier = model.mirrorCoolingMultiplier
             r.perfectParryUnlocked = model.hasChronicleReward(.perfectParry)

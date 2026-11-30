@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 
 /// 🎁 Recompensa permanente de un capítulo de la Crónica de Lumi.
 enum ChronicleReward: String, Codable {
@@ -139,6 +140,101 @@ struct ChronicleStoryCard: View {
             }
             .padding(24)
             .frame(maxWidth: 520)
+        }
+    }
+}
+
+/// 💾 Ranura de partida de Campaña (3 ranuras independientes con oleada, puntaje, cofres, Slow-Mo y crónica).
+struct CampaignSaveSlot: Codable, Identifiable, Equatable {
+    let id: Int
+    var wave: Int = 1
+    var score: Int = 0
+    var slowMoReserve: Double = 0
+    var chronicleChaptersUnlocked: Int = 0
+    var openedChestIDs: [Int] = []
+    var difficulty: Int = 1
+    var isStarted: Bool = false
+
+    static let storageKey = "lumiCampaignSaveSlotsV1"
+
+    static func emptySlots() -> [CampaignSaveSlot] {
+        (0..<3).map { CampaignSaveSlot(id: $0) }
+    }
+
+    static func loadAll() -> [CampaignSaveSlot] {
+        if let data = UserDefaults.standard.data(forKey: storageKey),
+           let decoded = try? JSONDecoder().decode([CampaignSaveSlot].self, from: data),
+           decoded.count == 3 {
+            return decoded
+        }
+        var slots = emptySlots()
+        // Migrar progreso anterior a la Ranura 1 si ya existía
+        let oldWave = max(1, UserDefaults.standard.integer(forKey: "campaignCheckpointWave"))
+        let oldChronicle = UserDefaults.standard.integer(forKey: "chronicleChaptersUnlocked")
+        if oldWave > 1 || oldChronicle > 0 {
+            slots[0].wave = oldWave
+            slots[0].score = oldWave >= 4 ? max(3000, (oldWave - 1) * 900) : 0
+            slots[0].chronicleChaptersUnlocked = oldChronicle
+            slots[0].isStarted = true
+        }
+        return slots
+    }
+
+    static func saveAll(_ slots: [CampaignSaveSlot]) {
+        if let data = try? JSONEncoder().encode(slots) {
+            UserDefaults.standard.set(data, forKey: storageKey)
+        }
+    }
+}
+
+/// 🎙️ Narrador en vivo (AVSpeechSynthesizer) para la voz grave de Umbra durante las oleadas y la narración del Epílogo.
+final class StoryVoiceNarrator {
+    static let shared = StoryVoiceNarrator()
+    private let synth = AVSpeechSynthesizer()
+
+    func speak(_ text: String, languageCode: String, isBoss: Bool = false) {
+        let cleaned = text
+            .replacingOccurrences(of: "«", with: "")
+            .replacingOccurrences(of: "»", with: "")
+            .replacingOccurrences(of: "— Umbra", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return }
+
+        if synth.isSpeaking {
+            synth.stopSpeaking(at: .immediate)
+        }
+        let utterance = AVSpeechUtterance(string: cleaned)
+        let bcp47: String = {
+            switch languageCode.prefix(2).lowercased() {
+            case "es": return "es-MX"
+            case "en": return "en-US"
+            case "pt": return "pt-BR"
+            case "fr": return "fr-FR"
+            case "de": return "de-DE"
+            case "it": return "it-IT"
+            case "ja": return "ja-JP"
+            case "ko": return "ko-KR"
+            case "zh": return "zh-CN"
+            case "hi": return "hi-IN"
+            default: return "es-MX"
+            }
+        }()
+        utterance.voice = AVSpeechSynthesisVoice(language: bcp47)
+        if isBoss {
+            utterance.pitchMultiplier = 0.72
+            utterance.rate = 0.45
+            utterance.volume = 0.96
+        } else {
+            utterance.pitchMultiplier = 0.96
+            utterance.rate = 0.48
+            utterance.volume = 0.92
+        }
+        synth.speak(utterance)
+    }
+
+    func stop() {
+        if synth.isSpeaking {
+            synth.stopSpeaking(at: .immediate)
         }
     }
 }

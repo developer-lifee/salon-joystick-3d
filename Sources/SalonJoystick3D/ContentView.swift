@@ -2139,6 +2139,54 @@ final class GameModel: ObservableObject {
     @Published var campaignCheckpointWave: Int = max(1, UserDefaults.standard.integer(forKey: "campaignCheckpointWave")) {
         didSet { UserDefaults.standard.set(campaignCheckpointWave, forKey: "campaignCheckpointWave") }
     }
+    @Published var saveSlots: [CampaignSaveSlot] = CampaignSaveSlot.loadAll()
+    @Published var activeSaveSlotIndex: Int = max(0, min(2, UserDefaults.standard.integer(forKey: "activeCampaignSaveSlotIndex"))) {
+        didSet { UserDefaults.standard.set(activeSaveSlotIndex, forKey: "activeCampaignSaveSlotIndex") }
+    }
+
+    var activeSaveSlot: CampaignSaveSlot {
+        let idx = max(0, min(saveSlots.count - 1, activeSaveSlotIndex))
+        return saveSlots[idx]
+    }
+
+    func selectSaveSlot(_ index: Int) {
+        guard saveSlots.indices.contains(index) else { return }
+        activeSaveSlotIndex = index
+        let slot = saveSlots[index]
+        campaignCheckpointWave = max(1, slot.wave)
+        chronicleChaptersUnlocked = slot.chronicleChaptersUnlocked
+        difficultyLevel = slot.difficulty
+        slowMoReserve = slot.slowMoReserve
+        playerScore = slot.score
+    }
+
+    func saveProgressToActiveSlot(openedChestID: Int? = nil) {
+        guard !isAnyMultiplayerConnected, saveSlots.indices.contains(activeSaveSlotIndex) else { return }
+        var slot = saveSlots[activeSaveSlotIndex]
+        slot.isStarted = true
+        slot.wave = max(slot.wave, max(1, currentWave))
+        slot.score = max(slot.score, playerScore)
+        slot.slowMoReserve = slowMoReserve
+        slot.chronicleChaptersUnlocked = max(slot.chronicleChaptersUnlocked, chronicleChaptersUnlocked)
+        slot.difficulty = difficultyLevel
+        if let cid = openedChestID, !slot.openedChestIDs.contains(cid) {
+            slot.openedChestIDs.append(cid)
+        }
+        saveSlots[activeSaveSlotIndex] = slot
+        CampaignSaveSlot.saveAll(saveSlots)
+    }
+
+    func resetSaveSlot(_ index: Int) {
+        guard saveSlots.indices.contains(index) else { return }
+        saveSlots[index] = CampaignSaveSlot(id: index)
+        CampaignSaveSlot.saveAll(saveSlots)
+        if activeSaveSlotIndex == index {
+            campaignCheckpointWave = 1
+            chronicleChaptersUnlocked = 0
+            slowMoReserve = 0
+            playerScore = 0
+        }
+    }
     /// Al llegar a 5, 9 y 13 se guarda el punto de control (morir en la 8 te devuelve a la 5)
     func registerWaveReached(_ wave: Int) {
         guard !isAnyMultiplayerConnected, wave >= 1 else { return }
@@ -2244,6 +2292,10 @@ final class GameModel: ObservableObject {
             storyBeatTitle = title
             storyBeatText = text
         }
+        if footstepsEnabled {
+            let isUmbraVoice = text.contains("Umbra") || text.contains("«") || title.contains("FASE") || title.contains("JEFE")
+            StoryVoiceNarrator.shared.speak(text, languageCode: effectiveLanguageCode, isBoss: isUmbraVoice)
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
             guard let self, self.storyBeatDismissToken == token else { return }
             withAnimation(.easeOut(duration: 0.45)) {
@@ -2263,6 +2315,7 @@ final class GameModel: ObservableObject {
         // 📜 Conecta cada cofre 3D con un capítulo de la Crónica de Lumi y su recompensa permanente
         let earned = nextChronicleChapter
         if earned != nil { chronicleChaptersUnlocked += 1 }
+        saveProgressToActiveSlot(openedChestID: chestID)
         withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) {
             if let earned {
                 chestRewardBannerText = String(localized: "📜 \(earned.title) · ✨ \(earned.reward.name) · +\(points) PTS", bundle: .game)
@@ -2298,6 +2351,7 @@ final class GameModel: ObservableObject {
         // 📜 Avanza la Crónica: el siguiente capítulo entrega su técnica/mejora para siempre
         let earned = nextChronicleChapter
         if earned != nil { chronicleChaptersUnlocked += 1 }
+        saveProgressToActiveSlot(openedChestID: chestID)
         playerShield = min(maxPlayerShield, playerShield + 25)
         withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) {
             if let earned {
@@ -2640,7 +2694,12 @@ final class GameModel: ObservableObject {
         let previousWave = self.currentWave
         let justEnteredIntermission = !self.isWaveIntermission && intermission
         let justEndedIntermission = self.isWaveIntermission && !intermission
-        if wave != self.currentWave { registerWaveReached(wave) }
+        if wave != self.currentWave {
+            registerWaveReached(wave)
+            if wave >= 1 {
+                saveProgressToActiveSlot()
+            }
+        }
         self.currentWave = wave
         self.botsRemainingInWave = remaining
         self.totalBotsInWave = total
@@ -3458,7 +3517,14 @@ final class GameModel: ObservableObject {
         departedPeers.removeAll()
         playerHealth = maxPlayerHealth
         playerShield = maxPlayerShield
-        playerScore = 0
+        if !isAnyMultiplayerConnected && activeSaveSlot.isStarted && activeSaveSlot.wave > 1 {
+            playerScore = activeSaveSlot.score
+            slowMoReserve = activeSaveSlot.slowMoReserve
+            chronicleChaptersUnlocked = activeSaveSlot.chronicleChaptersUnlocked
+            campaignCheckpointWave = activeSaveSlot.wave
+        } else {
+            playerScore = 0
+        }
         remotePlayerHealth = 100.0
         remotePlayerShield = 100.0
         remotePlayerScore = 0
@@ -4224,7 +4290,14 @@ final class GameModel: ObservableObject {
     func restartCooperativeMatch(fromNetwork: Bool = false) {
         playerHealth = maxPlayerHealth
         playerShield = maxPlayerShield
-        playerScore = 0
+        if !isAnyMultiplayerConnected && activeSaveSlot.isStarted && activeSaveSlot.wave > 1 {
+            playerScore = activeSaveSlot.score
+            slowMoReserve = activeSaveSlot.slowMoReserve
+            chronicleChaptersUnlocked = activeSaveSlot.chronicleChaptersUnlocked
+            campaignCheckpointWave = activeSaveSlot.wave
+        } else {
+            playerScore = 0
+        }
         remotePlayerHealth = 100.0
         remotePlayerShield = 100.0
         remotePlayerScore = 0
@@ -4282,7 +4355,14 @@ final class GameModel: ObservableObject {
     func respawnPlayer() {
         playerHealth = maxPlayerHealth
         playerShield = maxPlayerShield
-        playerScore = 0
+        if !isAnyMultiplayerConnected && activeSaveSlot.isStarted && activeSaveSlot.wave > 1 {
+            playerScore = activeSaveSlot.score
+            slowMoReserve = activeSaveSlot.slowMoReserve
+            chronicleChaptersUnlocked = activeSaveSlot.chronicleChaptersUnlocked
+            campaignCheckpointWave = activeSaveSlot.wave
+        } else {
+            playerScore = 0
+        }
         isDefeated = false
         isTeamDefeated = false
         isRecoveringInChamber = false
@@ -12278,6 +12358,7 @@ struct CampaignVictoryModalView: View {
                         }
                         Spacer()
                         Button {
+                            StoryVoiceNarrator.shared.stop()
                             withAnimation(.easeInOut(duration: 0.35)) {
                                 showingSummary = true
                             }
@@ -12341,6 +12422,12 @@ struct CampaignVictoryModalView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                         kenBurnsActive = true
                     }
+                    if model.footstepsEnabled {
+                        StoryVoiceNarrator.shared.speak("\(slide.title). \(slide.caption)", languageCode: model.effectiveLanguageCode, isBoss: false)
+                    }
+                }
+                .onDisappear {
+                    StoryVoiceNarrator.shared.stop()
                 }
             } else {
                 Image("Epilogue3Guardian")
@@ -12520,6 +12607,58 @@ struct MainMenuView: View {
                         .padding(.horizontal, 24)
 
                         Spacer(minLength: isCompactLandscape ? 10 : 40)
+
+                        // 💾 Selector rápido de 3 Ranuras de Campaña (para guardar partidas en distintas oleadas o rejugar la historia)
+                        if !model.isAnyMultiplayerConnected {
+                            HStack(spacing: 8) {
+                                ForEach(model.saveSlots) { slot in
+                                    let isSelected = (model.activeSaveSlotIndex == slot.id)
+                                    HStack(spacing: 4) {
+                                        Button {
+                                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                            model.selectSaveSlot(slot.id)
+                                        } label: {
+                                            VStack(spacing: 1) {
+                                                Text("PARTIDA \(slot.id + 1)")
+                                                    .font(.system(size: 9, weight: .black, design: .monospaced))
+                                                    .foregroundStyle(isSelected ? .black : .cyan)
+                                                Text(slot.isStarted ? "Ol.\(slot.wave) · \(slot.score)p" : "Nueva")
+                                                    .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                                                    .foregroundStyle(isSelected ? .black.opacity(0.85) : .white.opacity(0.85))
+                                                    .lineLimit(1)
+                                            }
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 6)
+                                        }
+                                        .buttonStyle(.plain)
+
+                                        if slot.isStarted {
+                                            Button {
+                                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                                model.resetSaveSlot(slot.id)
+                                            } label: {
+                                                Image(systemName: "arrow.counterclockwise")
+                                                    .font(.system(size: 9, weight: .bold))
+                                                    .foregroundStyle(isSelected ? .black.opacity(0.75) : .white.opacity(0.65))
+                                                    .padding(.trailing, 7)
+                                            }
+                                            .buttonStyle(.plain)
+                                            .accessibilityLabel("Reiniciar Partida \(slot.id + 1)")
+                                        }
+                                    }
+                                    .background(
+                                        isSelected
+                                            ? AnyShapeStyle(LinearGradient(colors: [.cyan, .yellow], startPoint: .leading, endPoint: .trailing))
+                                            : AnyShapeStyle(Color.black.opacity(0.55)),
+                                        in: Capsule()
+                                    )
+                                    .overlay(
+                                        Capsule().stroke(isSelected ? Color.white.opacity(0.9) : Color.cyan.opacity(0.45), lineWidth: 1)
+                                    )
+                                }
+                            }
+                            .frame(maxWidth: isCompactLandscape ? 380 : 410)
+                        }
 
                         //  iOS 18 Control Center Liquid Glass Action Tiles (Paleta Unificada Cyan & Pink)
                         VStack(spacing: isCompactLandscape ? 9 : 14) {

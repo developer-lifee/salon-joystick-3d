@@ -1474,6 +1474,8 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
     var difficultyLevel: Int = 1
     /// Oleada desde la que empieza la campaña tras morir (punto de control). 1 = desde el inicio.
     var checkpointStartWave: Int = 1
+    var checkpointStartScore: Int = 0
+    var checkpointOpenedChestIDs: [Int] = []
     var laserDamageMultiplier: Float = 1.0
     var mirrorCoolingMultiplier: Float = 1.0
     var perfectParryUnlocked = false
@@ -1938,6 +1940,10 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
         dashInvulnerableRemaining = 0
         if !isAwaitingLightsPrepPhase && !isVersusMode && checkpointStartWave > 1 {
             currentWave = checkpointStartWave - 1
+            playerScore = max(playerScore, checkpointStartScore)
+            if !checkpointOpenedChestIDs.isEmpty {
+                openedUnderwaterChestIDs.formUnion(checkpointOpenedChestIDs)
+            }
             isWaveIntermission = true
             intermissionTimeRemaining = 4.0
             botsSpawnedInCurrentWave = 0
