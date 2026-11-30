@@ -2363,6 +2363,7 @@ final class GameModel: ObservableObject {
     // Batería de linterna y láser, calor de espejo, gráficos y editor interactivo de HUD
     @Published var flashlightBattery: Float = 1.0
     @AppStorage("gameLanguagePreference") var selectedLanguagePreference: String = "auto"
+    @AppStorage("gameSlangRegionPreference") var selectedSlangRegionPreference: String = "auto"
 
     var effectiveLanguageCode: String {
         if selectedLanguagePreference != "auto" {
@@ -2378,7 +2379,7 @@ final class GameModel: ObservableObject {
     }
 
     var slang: GameSlang {
-        GameSlang(languageCode: effectiveLanguageCode)
+        GameSlang(languageCode: effectiveLanguageCode, regionOverride: selectedSlangRegionPreference)
     }
 
     @Published var laserBattery: Float = 1.0
@@ -9183,8 +9184,12 @@ struct MultiplayerSettingsSheet: View {
 
 struct GameSlang {
     let languageCode: String
+    var regionOverride: String = "auto"
     var regionCode: String {
-        Locale.current.region?.identifier.uppercased() ?? ""
+        if regionOverride != "auto" && !regionOverride.isEmpty {
+            return regionOverride.uppercased()
+        }
+        return Locale.current.region?.identifier.uppercased() ?? ""
     }
 
     /// Slang automático: primero "idioma-PAÍS" (según la Región del iPhone),
@@ -10300,6 +10305,23 @@ struct GameOptionsSheet: View {
                                 Text("🇯🇵 日本語 (オワタ＼(^o^)／ / カチカク)").tag("ja")
                                 Text("🇨🇳 中文 (芭比Q了 💀 / 秀麻了)").tag("zh")
                                 Text("🇰🇷 한국어 (망했다 💀 / 드가자)").tag("ko")
+                            }
+
+                            Picker("Región del Slang", selection: $model.selectedSlangRegionPreference) {
+                                Text("🌐 Automático (Región del iPhone)").tag("auto")
+                                Text("🇨🇴 Colombia (Parce)").tag("CO")
+                                Text("🇲🇽 México (Wey)").tag("MX")
+                                Text("🇦🇷 Argentina (Che)").tag("AR")
+                                Text("🇪🇸 España (Tío)").tag("ES")
+                                Text("🇵🇪 Perú (Causa)").tag("PE")
+                                Text("🇨🇱 Chile (Po)").tag("CL")
+                                Text("🇻🇪 Venezuela (Pana)").tag("VE")
+                                Text("🇨🇺 Cuba (Asere)").tag("CU")
+                                Text("🇺🇸 Estados Unidos (Bro)").tag("US")
+                                Text("🇬🇧 Reino Unido (Mate)").tag("GB")
+                                Text("🇧🇷 Brasil").tag("BR")
+                                Text("🇵🇹 Portugal").tag("PT")
+                                Text("🇨🇭 Suiza").tag("CH")
                             }
                         }
 
