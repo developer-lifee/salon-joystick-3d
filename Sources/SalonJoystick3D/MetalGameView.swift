@@ -260,6 +260,24 @@ struct MetalGameView: UIViewRepresentable {
                     model?.onQuantumPuzzleSolved()
                 }
             }
+            renderer.onPerfectParry = { [weak model] in
+                Task { @MainActor in
+                    model?.showTransientBanner(String(localized: "🛡️✨ ¡BLOQUEO PERFECTO! Daño x2", bundle: .game), seconds: 1.6)
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                }
+            }
+            renderer.onLightPulseStunned = { [weak model] count in
+                Task { @MainActor in
+                    model?.showTransientBanner(count > 0
+                        ? String(localized: "💫 Pulso de Luz: \(count) enemigos aturdidos", bundle: .game)
+                        : String(localized: "💫 Pulso de Luz: no había enemigos cerca", bundle: .game), seconds: 1.8)
+                }
+            }
+            renderer.onBossPhaseChanged = { [weak model] phase in
+                Task { @MainActor in
+                    model?.handleBossPhaseChanged(phase)
+                }
+            }
             renderer.onCampaignVictory = { [weak model] in
                 Task { @MainActor in
                     model?.onCampaignVictory()
@@ -415,8 +433,20 @@ struct MetalGameView: UIViewRepresentable {
             isCoverActive: model.isCoverActive,
             shieldAngleOffset: model.shieldAngleOffset,
             respawnRequestID: model.respawnRequestID,
-            diveRequestID: model.diveRequestID
+            diveRequestID: model.diveRequestID,
+            dashRequestID: model.dashRequestID,
+            pulseRequestID: model.pulseRequestID
         )
+        // 🎚️ Dificultad, punto de control y recompensas de la Crónica de Lumi
+        if let r = context.coordinator.renderer {
+            r.difficultyLevel = model.difficultyLevel
+            r.checkpointStartWave = model.isAnyMultiplayerConnected ? 1 : model.campaignCheckpointWave
+            r.laserDamageMultiplier = model.laserDamageMultiplier
+            r.mirrorCoolingMultiplier = model.mirrorCoolingMultiplier
+            r.perfectParryUnlocked = model.hasChronicleReward(.perfectParry)
+            r.piercingLaserUnlocked = model.hasChronicleReward(.piercing)
+            r.photonFlightUnlocked = model.hasChronicleReward(.photonFlight)
+        }
     }
 
     final class Coordinator: NSObject {

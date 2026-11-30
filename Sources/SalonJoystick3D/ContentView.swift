@@ -535,7 +535,7 @@ struct ContentView: View {
                         Image(systemName: "shield.fill")
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(Color.cyan)
-                        ProgressView(value: Double(model.playerShield), total: 100.0)
+                        ProgressView(value: Double(model.playerShield), total: Double(model.maxPlayerShield))
                             .tint(.cyan)
                             .frame(width: 65)
                         Text("\(Int(model.playerShield))")
@@ -682,6 +682,33 @@ struct ContentView: View {
                         .overlay(Capsule().stroke(LinearGradient(colors: [.yellow, .cyan], startPoint: .leading, endPoint: .trailing), lineWidth: 1.5))
                         .shadow(color: Color.yellow.opacity(0.45), radius: 10)
                         .transition(.scale.combined(with: .opacity))
+                    }
+
+                    if let beatText = model.storyBeatText {
+                        VStack(spacing: 3) {
+                            if let beatTitle = model.storyBeatTitle {
+                                Text(beatTitle)
+                                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                                    .foregroundStyle(.cyan)
+                                    .tracking(1.2)
+                            }
+                            Text(beatText)
+                                .font(.system(size: 12.5, weight: .medium, design: .serif))
+                                .foregroundStyle(.white.opacity(0.96))
+                                .multilineTextAlignment(.center)
+                                .lineLimit(3)
+                        }
+                        .frame(maxWidth: 460)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 9)
+                        .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .stroke(LinearGradient(colors: [.cyan.opacity(0.7), .yellow.opacity(0.5)], startPoint: .leading, endPoint: .trailing), lineWidth: 1)
+                        )
+                        .shadow(color: .black.opacity(0.45), radius: 10)
+                        .allowsHitTesting(false)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                     }
 
                     if model.showsChronoCoreUnlockedBanner {
@@ -906,22 +933,30 @@ struct ContentView: View {
                     .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 4)
                 } else if model.currentWave == 0 {
                     let onCount = [model.lightStates.post, model.lightStates.piscinaNeon, model.lightStates.sheeritNeon, model.lightStates.poolStrips].filter { $0 }.count
+                    let darkGuide: String = {
+                        switch onCount {
+                        case 0: return "🌑 Todo está a oscuras. Usa tu linterna y los 💡 del radar (o ⚡ Blink) para encender la primera luz."
+                        case 1: return "💡 ¡La luz despierta los reflejos! Enciende las 3 lámparas restantes para restaurar el Salón."
+                        case 2: return "✨ 2 / 4 encendidas · El agua vuelve a brillar. Faltan 2 lámparas."
+                        default: return "🔥 ¡Última lámpara! Al encenderla, los Fotófagos sentirán tu luz y empezará la Oleada 1."
+                        }
+                    }()
                     VStack(spacing: 4) {
                         HStack(spacing: 6) {
-                            Image(systemName: "lightbulb.max.fill")
+                            Image(systemName: onCount == 0 ? "flashlight.on.fill" : "lightbulb.max.fill")
                                 .font(.system(size: 13, weight: .black))
                                 .foregroundStyle(.yellow)
-                            Text("PREPARACIÓN DEL SALÓN — LUCES: \(onCount) / 4")
+                            Text("EL APAGÓN — LUCES RESTAURADAS: \(onCount) / 4")
                                 .font(.system(size: 12, weight: .black, design: .monospaced))
                                 .foregroundStyle(.yellow)
                         }
-                        Text("Busca los 4 💡 amarillos en el radar (arriba izq.), usa WARP (abajo der.) para moverte rápido y enciéndelos para iniciar la Oleada 1.")
+                        Text(darkGuide)
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.9))
+                            .foregroundStyle(.white.opacity(0.92))
                             .multilineTextAlignment(.center)
                             .lineLimit(2)
                     }
-                    .frame(maxWidth: 410)
+                    .frame(maxWidth: 420)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 6)
                 } else {
@@ -1270,6 +1305,24 @@ struct ContentView: View {
                 .allowsHitTesting(false)
             }
 
+            // 💨💫 Técnicas de la Crónica de Lumi (solo aparecen al desbloquearlas)
+            if model.gameState == .playing && !model.isDefeated && (model.hasChronicleReward(.dash) || model.hasChronicleReward(.lightPulse)) {
+                HStack {
+                    Spacer()
+                    VStack(spacing: 12) {
+                        if model.hasChronicleReward(.dash) {
+                            TechniqueButton(icon: "wind", label: "ESQUIVE", tint: .cyan, cooldown: model.dashCooldownRemaining, total: 2.5) { model.requestDash() }
+                        }
+                        if model.hasChronicleReward(.lightPulse) {
+                            TechniqueButton(icon: "sun.max.fill", label: "PULSO", tint: .yellow, cooldown: model.pulseCooldownRemaining, total: 18) { model.requestLightPulse() }
+                        }
+                    }
+                    .padding(.trailing, 14)
+                }
+                .frame(maxHeight: .infinity, alignment: .center)
+                .offset(y: -30)
+            }
+
             // 📊 Marcador rápido (toca la píldora de OLEADA para abrir/cerrar)
             if model.showsQuickScoreboard {
                 QuickScoreboardView(model: model)
@@ -1277,17 +1330,13 @@ struct ContentView: View {
                     .zIndex(50)
             }
 
-            // 🎙️ Micrófono del chat de voz: visible en cualquier partida multijugador, centrado a la derecha
-            if model.isAnyMultiplayerConnected && model.gameState == .playing {
+            // 🎙️ Micrófono del chat de voz: solo en partidas online de Game Center (donde sí funciona),
+            // a la izquierda a media altura para no chocar con Pausa ni con los botones de acción.
+            if model.gameCenter.isInMatch && model.gameState == .playing {
                 HStack {
-                    Spacer()
                     VStack(spacing: 4) {
                         Button {
-                            if model.gameCenter.isInMatch {
-                                model.gameCenter.toggleMicrophone()
-                            } else {
-                                model.showTransientBanner(String(localized: "🎙️ El chat de voz funciona en partidas online de Game Center", bundle: .game))
-                            }
+                            model.gameCenter.toggleMicrophone()
                             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                         } label: {
                             Image(systemName: model.gameCenter.isMicrophoneOn ? "mic.fill" : "mic.slash.fill")
@@ -1304,10 +1353,11 @@ struct ContentView: View {
                             .foregroundStyle(.white)
                             .shadow(radius: 2)
                     }
-                    .padding(.trailing, 14)
+                    .padding(.leading, 14)
+                    Spacer()
                 }
                 .frame(maxHeight: .infinity, alignment: .center)
-                .offset(y: -40)
+                .offset(y: 10)
             }
 
             // 🧭 Radar Minimapa Táctico (Anclado con posición fija independiente, configurable en editor de HUD)
@@ -1792,7 +1842,7 @@ struct ContentView: View {
                                 String(localized: "⬆️ Saltar", bundle: .game),
                                 String(localized: "🎯 Acción", bundle: .game),
                                 String(localized: "⏳ Slow-Mo", bundle: .game),
-                                String(localized: "⚡ Warp", bundle: .game),
+                                String(localized: "⚡ Blink", bundle: .game),
                                 String(localized: "🗺️ Radar", bundle: .game),
                                 String(localized: "⚙️ Menú", bundle: .game),
                                 String(localized: "❤️ Salud", bundle: .game)
@@ -2008,6 +2058,17 @@ final class GameModel: ObservableObject {
 
     @Published var lightStates = GameLightStates() {
         didSet {
+            if currentWave == 0 {
+                let onCount = [lightStates.post, lightStates.piscinaNeon, lightStates.sheeritNeon, lightStates.poolStrips].filter { $0 }.count
+                if onCount == 1 {
+                    showStoryBeat(
+                        id: "first_light_lit",
+                        title: "💡 LA PRIMERA CHISPA",
+                        text: "El salón recuerda cómo brillar. Enciende las demás lámparas para despertar toda la luz.",
+                        duration: 5.5
+                    )
+                }
+            }
             guard !isApplyingRemoteLightUpdate else { return }
             broadcastLightStates()
         }
@@ -2050,8 +2111,71 @@ final class GameModel: ObservableObject {
         didSet { UserDefaults.standard.set(isCampaignCompleted, forKey: "isCampaignCompleted") }
     }
     var maxPlayerHealth: Float {
-        isSlowMotionUnlocked ? 150.0 : 100.0
+        (isSlowMotionUnlocked ? 150.0 : 100.0) + Float(chronicleRewardCount(.heartPlus)) * 25
     }
+    var maxPlayerShield: Float {
+        100 + Float(chronicleRewardCount(.shieldPlus)) * 25
+    }
+
+    // MARK: - 📜 Crónica de Lumi: cada cofre abierto avanza la historia y entrega una técnica o mejora permanente
+    @Published var chronicleChaptersUnlocked: Int = UserDefaults.standard.integer(forKey: "chronicleChaptersUnlocked") {
+        didSet { UserDefaults.standard.set(chronicleChaptersUnlocked, forKey: "chronicleChaptersUnlocked") }
+    }
+    /// Capítulo que se contará al abrir el próximo cofre (nil si la crónica ya terminó)
+    var nextChronicleChapter: LumiChronicleChapter? {
+        LumiChronicleChapter.all.indices.contains(chronicleChaptersUnlocked) ? LumiChronicleChapter.all[chronicleChaptersUnlocked] : nil
+    }
+    func chronicleRewardCount(_ reward: ChronicleReward) -> Int {
+        LumiChronicleChapter.all.prefix(chronicleChaptersUnlocked).filter { $0.reward == reward }.count
+    }
+    func hasChronicleReward(_ reward: ChronicleReward) -> Bool { chronicleRewardCount(reward) > 0 }
+    var laserDamageMultiplier: Float { 1 + 0.15 * Float(chronicleRewardCount(.laserCore)) }
+    var mirrorCoolingMultiplier: Float { hasChronicleReward(.cryoMirror) ? 1.4 : 1.0 }
+
+    // MARK: 🎚️ Dificultad y punto de control
+    @Published var difficultyLevel: Int = UserDefaults.standard.object(forKey: "gameDifficulty") as? Int ?? 1 {
+        didSet { UserDefaults.standard.set(difficultyLevel, forKey: "gameDifficulty") }
+    }
+    @Published var campaignCheckpointWave: Int = max(1, UserDefaults.standard.integer(forKey: "campaignCheckpointWave")) {
+        didSet { UserDefaults.standard.set(campaignCheckpointWave, forKey: "campaignCheckpointWave") }
+    }
+    /// Al llegar a 5, 9 y 13 se guarda el punto de control (morir en la 8 te devuelve a la 5)
+    func registerWaveReached(_ wave: Int) {
+        guard !isAnyMultiplayerConnected, wave >= 1 else { return }
+        let checkpoint = ((wave - 1) / 4) * 4 + 1
+        if checkpoint > campaignCheckpointWave {
+            campaignCheckpointWave = checkpoint
+            showTransientBanner(String(localized: "🚩 Punto de control: oleada \(checkpoint)", bundle: .game))
+        }
+    }
+
+    // MARK: 💨 Esquive y 💫 Pulso de luz
+    @Published private(set) var dashRequestID = 0
+    @Published private(set) var pulseRequestID = 0
+    @Published var dashCooldownRemaining: Double = 0
+    @Published var pulseCooldownRemaining: Double = 0
+    func requestDash() {
+        guard hasChronicleReward(.dash), dashCooldownRemaining <= 0, gameState == .playing else { return }
+        dashRequestID &+= 1
+        dashCooldownRemaining = 2.5
+        UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+        tickCooldown(\.dashCooldownRemaining)
+    }
+    func requestLightPulse() {
+        guard hasChronicleReward(.lightPulse), pulseCooldownRemaining <= 0, gameState == .playing else { return }
+        pulseRequestID &+= 1
+        pulseCooldownRemaining = 18
+        UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+        tickCooldown(\.pulseCooldownRemaining)
+    }
+    private func tickCooldown(_ key: ReferenceWritableKeyPath<GameModel, Double>) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            guard let self, self[keyPath: key] > 0 else { return }
+            if !self.isGamePausedForCooldowns { self[keyPath: key] = max(0, self[keyPath: key] - 0.1) }
+            self.tickCooldown(key)
+        }
+    }
+    private var isGamePausedForCooldowns: Bool { gameState != .playing || activeChestMinigameID != nil }
     @Published var showsChronoLockBanner: Bool = false
     @Published var showsChronoCoreUnlockedBanner: Bool = false
     @Published var showsFlashlightGuideBanner: Bool = false
@@ -2101,23 +2225,61 @@ final class GameModel: ObservableObject {
     }
 
     @Published var chestRewardBannerText: String? = nil
+    @Published var storyBeatTitle: String? = nil
+    @Published var storyBeatText: String? = nil
+    private var shownStoryMilestones: Set<String> = []
+    private var storyBeatDismissToken = 0
     @Published var active3DChestID: Int? = nil
     @Published var active3DChestRemaining: Int = 0
     @Published var active3DChestTimer: Float = 0
 
+    func showStoryBeat(id: String? = nil, title: String, text: String, duration: Double = 6.5) {
+        if let id {
+            guard !shownStoryMilestones.contains(id) else { return }
+            shownStoryMilestones.insert(id)
+        }
+        storyBeatDismissToken += 1
+        let token = storyBeatDismissToken
+        withAnimation(.easeInOut(duration: 0.35)) {
+            storyBeatTitle = title
+            storyBeatText = text
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
+            guard let self, self.storyBeatDismissToken == token else { return }
+            withAnimation(.easeOut(duration: 0.45)) {
+                self.storyBeatTitle = nil
+                self.storyBeatText = nil
+            }
+        }
+    }
+
     func handle3DChestUnlocked(chestID: Int, points: Int) {
         playerHealth = min(maxPlayerHealth, playerHealth + 35)
-        playerShield = min(100, playerShield + 25)
+        playerShield = min(maxPlayerShield, playerShield + 25)
         let unlockedSlowMo = !isSlowMotionUnlocked
         if unlockedSlowMo {
             onQuantumPuzzleSolved()
         }
+        // 📜 Conecta cada cofre 3D con un capítulo de la Crónica de Lumi y su recompensa permanente
+        let earned = nextChronicleChapter
+        if earned != nil { chronicleChaptersUnlocked += 1 }
         withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) {
-            chestRewardBannerText = unlockedSlowMo
-                ? String(localized: "💎 ¡COFRE #\(chestID + 1) ABIERTO! +\(points) PTS · +35 HP · +25 ESCUDO · ⚡ SLOW-MO", bundle: .game)
-                : String(localized: "💎 ¡COFRE #\(chestID + 1) ABIERTO! +\(points) PTS · +35 HP · +25 ESCUDO", bundle: .game)
+            if let earned {
+                chestRewardBannerText = String(localized: "📜 \(earned.title) · ✨ \(earned.reward.name) · +\(points) PTS", bundle: .game)
+            } else {
+                chestRewardBannerText = unlockedSlowMo
+                    ? String(localized: "💎 ¡COFRE #\(chestID + 1) ABIERTO! +\(points) PTS · +35 HP · +25 ESCUDO · ⚡ SLOW-MO", bundle: .game)
+                    : String(localized: "💎 ¡COFRE #\(chestID + 1) ABIERTO! +\(points) PTS · +35 HP · +25 ESCUDO", bundle: .game)
+            }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
+        if let earned {
+            showStoryBeat(
+                title: "📜 CRÓNICA DE LUMI · \(earned.title)",
+                text: "\(earned.story) (\(earned.reward.howTo))",
+                duration: 8.5
+            )
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) { [weak self] in
             withAnimation {
                 self?.chestRewardBannerText = nil
             }
@@ -2128,17 +2290,25 @@ final class GameModel: ObservableObject {
 
     func completeChestMinigame(chestID: Int) {
         onOpenChestRequested?(chestID)
-        let pts = (chestID == 5) ? 1000 : 500
+        let pts = (chestID == 5 || chestID == 9) ? 1000 : 500
         let unlockedSlowMo = !isSlowMotionUnlocked
         if unlockedSlowMo {
             onQuantumPuzzleSolved()
         }
+        // 📜 Avanza la Crónica: el siguiente capítulo entrega su técnica/mejora para siempre
+        let earned = nextChronicleChapter
+        if earned != nil { chronicleChaptersUnlocked += 1 }
+        playerShield = min(maxPlayerShield, playerShield + 25)
         withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) {
-            chestRewardBannerText = unlockedSlowMo
-                ? String(localized: "💎 ¡COFRE #\(chestID + 1) ABIERTO! +\(pts) PTS · +35 HP · +25 ESCUDO · ⚡ SLOW-MO", bundle: .game)
-                : String(localized: "💎 ¡COFRE #\(chestID + 1) ABIERTO! +\(pts) PTS · +35 HP · +25 ESCUDO", bundle: .game)
+            if let earned {
+                chestRewardBannerText = String(localized: "📜 \(earned.title) · ✨ \(earned.reward.name) · +\(pts) PTS", bundle: .game)
+            } else {
+                chestRewardBannerText = unlockedSlowMo
+                    ? String(localized: "💎 ¡COFRE #\(chestID + 1) ABIERTO! +\(pts) PTS · +35 HP · +25 ESCUDO · ⚡ SLOW-MO", bundle: .game)
+                    : String(localized: "💎 ¡COFRE #\(chestID + 1) ABIERTO! +\(pts) PTS · +35 HP · +25 ESCUDO", bundle: .game)
+            }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) { [weak self] in
             withAnimation {
                 self?.chestRewardBannerText = nil
             }
@@ -2466,13 +2636,76 @@ final class GameModel: ObservableObject {
     @Published private(set) var requestedWarpPosition = SIMD3<Float>.zero
 
     func updateWaveStatus(wave: Int, remaining: Int, total: Int, intermission: Bool, intermissionTime: Float) {
+        let previousWave = self.currentWave
         let justEnteredIntermission = !self.isWaveIntermission && intermission
         let justEndedIntermission = self.isWaveIntermission && !intermission
+        if wave != self.currentWave { registerWaveReached(wave) }
         self.currentWave = wave
         self.botsRemainingInWave = remaining
         self.totalBotsInWave = total
         self.isWaveIntermission = intermission
         self.waveIntermissionTime = intermissionTime
+
+        // 🎵 Música adaptativa por capítulo / momento épico
+        if wave == 0 {
+            audio.setMusicStoryPhase(.darkness)
+        } else if wave >= 15 {
+            audio.setMusicStoryPhase(.boss)
+        } else if wave >= 5 {
+            audio.setMusicStoryPhase(.intenseCombat)
+        } else {
+            audio.setMusicStoryPhase(.combat)
+        }
+
+        // 📖 Micro-narrativa por hitos de oleada (Umbra, el Gólem de Vantablack, aparece dando lore durante toda la campaña)
+        if wave != previousWave {
+            switch wave {
+            case 1:
+                showStoryBeat(
+                    id: "wave_1_awakening",
+                    title: "CAPÍTULO I · LA VOZ EN LA SOMBRA",
+                    text: "«¿De verdad crees que esas lámparas bastan, Lumi? Yo también fui un guardián de luz… hasta que el Apagón me mostró la verdad.» — Umbra",
+                    duration: 7.0
+                )
+            case 3:
+                showStoryBeat(
+                    id: "wave_3_mirror",
+                    title: "CAPÍTULO II · EL REFLEJO",
+                    text: "«Mis Fotófagos devoran cada rayo que lanzas… a menos que uses tu Escudo Espejo para devolverles su propia luz.»",
+                    duration: 6.5
+                )
+            case 5:
+                showStoryBeat(
+                    id: "wave_5_drones",
+                    title: "CAPÍTULO III · SOMBRAS EN EL CIELO",
+                    text: "«Drones Centinela, desciendan. Veamos si la pequeña chispa sabe mirar hacia arriba.» — Umbra",
+                    duration: 6.5
+                )
+            case 10:
+                showStoryBeat(
+                    id: "wave_10_abyss",
+                    title: "CAPÍTULO IV · CORAZÓN DEL ABISMO",
+                    text: "«¿Buscas los cofres de los antiguos guardianes? Recoge sus poderes: los vas a necesitar cuando baje al Salón.» — Umbra",
+                    duration: 7.5
+                )
+            case 14:
+                showStoryBeat(
+                    id: "wave_14_wings",
+                    title: "🪽 ALAS DE FOTÓN DESPERTADAS",
+                    text: "Doble toque en Saltar para volar libremente en 3D. Umbra se acerca… prepárate para la ronda final.",
+                    duration: 7.5
+                )
+            case 15:
+                showStoryBeat(
+                    id: "wave_15_golem",
+                    title: "👑 JEFE FINAL · UMBRA, EL GÓLEM DE VANTABLACK",
+                    text: "«Al fin frente a frente, Lumi. Demuéstrame todo lo que aprendiste: Espejo, Esquive, Pulso de Luz y Vuelo.»",
+                    duration: 8.0
+                )
+            default:
+                break
+            }
+        }
 
         // 🏆 Progreso de Campaña en Game Center (1 al 15 = 100%)
         let progress = min(100.0, (Double(wave) / 15.0) * 100.0)
@@ -2505,7 +2738,31 @@ final class GameModel: ObservableObject {
         }
     }
 
+    func handleBossPhaseChanged(_ phase: Int) {
+        switch phase {
+        case 2:
+            showStoryBeat(
+                id: "boss_phase_2",
+                title: "⚡ FASE II · TORMENTA DE SOMBRA",
+                text: "«¡No está mal! Ahora esquiva esto.» Umbra acelera su persecución y sus disparos: usa Esquive Rápido y Slow-Mo.",
+                duration: 6.5
+            )
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        case 3:
+            showStoryBeat(
+                id: "boss_phase_3",
+                title: "👑 FASE III · SINGULARIDAD TOTAL",
+                text: "«¡El suelo no te salvará!» Umbra se eleva al cielo: haz doble toque en Saltar para volar con Alas de Fotón y devolverle su luz.",
+                duration: 7.5
+            )
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        default:
+            break
+        }
+    }
+
     func onCampaignVictory() {
+        campaignCheckpointWave = 1 // Campaña completada: la próxima empieza desde el inicio
         isCampaignCompleted = true
         showsCampaignVictoryModal = true
         audio.playLaserReflectionSound()
@@ -2657,6 +2914,12 @@ final class GameModel: ObservableObject {
         isNearRainbowGate = isNear
         if !wasUnlocked && unlocked {
             showsRainbowGateNotice = true
+            showStoryBeat(
+                id: "rainbow_portal_unlocked",
+                title: "🌈 EL PORTAL DESPIERTA",
+                text: "El espejo líquido del sur se ha abierto. El Gran Salón Arcoíris espera al otro lado.",
+                duration: 6.5
+            )
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) { [weak self] in
                 self?.showsRainbowGateNotice = false
@@ -2665,11 +2928,22 @@ final class GameModel: ObservableObject {
     }
 
     func warpToLightFixture(_ fixture: GameLightFixture) {
-        let pos: SIMD3<Float> = switch fixture {
-        case .post: SIMD3<Float>(-7.55, 0.2, 11.2)
-        case .piscinaNeon: SIMD3<Float>(-7.70, 0.2, -15.8)
-        case .sheeritNeon: SIMD3<Float>(6.20, 0.2, 15.8)
-        case .poolStrips: SIMD3<Float>(-1.5, 0.2, -1.5)
+        let inRainbow = localPlayerPosition.z > 17.8 && isRainbowGateUnlocked
+        let pos: SIMD3<Float>
+        if inRainbow {
+            pos = switch fixture {
+            case .post: SIMD3<Float>(-12.5, 0.2, 32.0)
+            case .piscinaNeon: SIMD3<Float>(12.5, 0.2, 32.0)
+            case .sheeritNeon: SIMD3<Float>(-12.5, 0.2, 56.0)
+            case .poolStrips: SIMD3<Float>(0.0, 0.2, 64.0) // Fuente Arcoíris
+            }
+        } else {
+            pos = switch fixture {
+            case .post: SIMD3<Float>(-7.55, 0.2, 11.2)
+            case .piscinaNeon: SIMD3<Float>(-7.70, 0.2, -15.8)
+            case .sheeritNeon: SIMD3<Float>(6.20, 0.2, 15.8)
+            case .poolStrips: SIMD3<Float>(-1.5, 0.2, -1.5)
+            }
         }
         warpRequestID += 1
         requestedWarpPosition = pos
@@ -2989,12 +3263,14 @@ final class GameModel: ObservableObject {
         case .one: heldTool = (heldTool == .flashlight ? .none : .flashlight)
         case .two: heldTool = (heldTool == .laser ? .none : .laser)
         case .three: heldTool = (heldTool == .mirror ? .none : .mirror)
-        case .keyE: toggleNearbyLight()
+        case .keyE: performContextualAction()
+        case .keyF: heldTool = (heldTool == .flashlight ? .none : .flashlight)
         case .keyQ: toggleSlowMotion()
-        case .keyC: if isNearCoverRock || isCoverActive { isCoverActive.toggle() }
         case .tab: withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { showsQuickScoreboard.toggle() }
         case .keyM: if gameCenter.isInMatch { gameCenter.toggleMicrophone() }
         case .keyH: withAnimation { showsKeyboardHelp.toggle() }
+        case .leftShift, .rightShift: requestDash()
+        case .keyR: requestLightPulse()
         default: break
         }
     }
@@ -3107,8 +3383,8 @@ final class GameModel: ObservableObject {
 
         // 🍄 Capa de Escudo / Regeneración gradual (estilo Hongos Free Fire / Poción Fortnite)
         let now = Date().timeIntervalSince1970
-        if now - lastDamageTime > 4.5 && playerShield < 100.0 && playerHealth > 0 && !isDefeated && !isRecoveringInChamber {
-            playerShield = min(100.0, playerShield + 0.15)
+        if now - lastDamageTime > 4.5 && playerShield < maxPlayerShield && playerHealth > 0 && !isDefeated && !isRecoveringInChamber {
+            playerShield = min(maxPlayerShield, playerShield + 0.15)
         }
 
         // ☀️🌑 Mecánicas del Duelo de Luces (3 Pasos: 1. Prender/Apagar 4 Luces -> 2. Recoger Núcleo en Salón Arcoíris -> 3. Llevar a tu Base)
@@ -3180,7 +3456,7 @@ final class GameModel: ObservableObject {
     func startGame(fromNetwork: Bool = false) {
         departedPeers.removeAll()
         playerHealth = maxPlayerHealth
-        playerShield = 100.0
+        playerShield = maxPlayerShield
         playerScore = 0
         remotePlayerHealth = 100.0
         remotePlayerShield = 100.0
@@ -3188,6 +3464,23 @@ final class GameModel: ObservableObject {
         let isVersusOrLightBattle = isAnyMultiplayerConnected && (multiplayer.mode == .versus || multiplayer.mode == .lightBattle)
         let shouldDoLightsPrep = !isVersusOrLightBattle && !UserDefaults.standard.bool(forKey: "hasCompletedLightsPrepTutorial")
         currentWave = shouldDoLightsPrep ? 0 : 1
+        shownStoryMilestones.removeAll()
+        audio.setMusicStoryPhase(shouldDoLightsPrep ? .darkness : .combat)
+        if shouldDoLightsPrep {
+            showStoryBeat(
+                id: "wave_0_blackout",
+                title: "🌑 PRÓLOGO · EL APAGÓN",
+                text: "El Salón quedó sumergido en oscuridad. Usa tu linterna y enciende las 4 luces para devolverle la vida.",
+                duration: 7.5
+            )
+        } else {
+            showStoryBeat(
+                id: "wave_1_awakening",
+                title: "CAPÍTULO I · EL DESPERTAR",
+                text: "La luz regresó al Salón… y atrajo a los Fotófagos que buscan devorarla.",
+                duration: 6.0
+            )
+        }
         botsRemainingInWave = 2
         totalBotsInWave = 2
         isWaveIntermission = false
@@ -3279,7 +3572,7 @@ final class GameModel: ObservableObject {
         }
         hasRecordedVersusRoundResult = false
         playerHealth = maxPlayerHealth
-        playerShield = 100.0
+        playerShield = maxPlayerShield
         remotePlayerHealth = 100.0
         remotePlayerShield = 100.0
         isDefeated = false
@@ -3692,6 +3985,23 @@ final class GameModel: ObservableObject {
         let isVersusOrLightBattle = isAnyMultiplayerConnected && (multiplayer.mode == .versus || multiplayer.mode == .lightBattle)
         let shouldDoLightsPrep = !isVersusOrLightBattle && !UserDefaults.standard.bool(forKey: "hasCompletedLightsPrepTutorial")
         currentWave = shouldDoLightsPrep ? 0 : 1
+        shownStoryMilestones.removeAll()
+        audio.setMusicStoryPhase(shouldDoLightsPrep ? .darkness : .combat)
+        if shouldDoLightsPrep {
+            showStoryBeat(
+                id: "wave_0_blackout",
+                title: "🌑 PRÓLOGO · EL APAGÓN",
+                text: "El Salón quedó sumergido en oscuridad. Usa tu linterna y enciende las 4 luces para devolverle la vida.",
+                duration: 7.5
+            )
+        } else {
+            showStoryBeat(
+                id: "wave_1_awakening",
+                title: "CAPÍTULO I · EL DESPERTAR",
+                text: "La luz regresó al Salón… y atrajo a los Fotófagos que buscan devorarla.",
+                duration: 6.0
+            )
+        }
         botsRemainingInWave = 2
         totalBotsInWave = 2
         isWaveIntermission = false
@@ -3731,7 +4041,7 @@ final class GameModel: ObservableObject {
                 playerHealth += healAmount
             } else {
                 playerHealth = maxPlayerHealth
-                playerShield = min(100.0, playerShield + (healAmount - missingHealth))
+                playerShield = min(maxPlayerShield, playerShield + (healAmount - missingHealth))
             }
         } else {
             // Daño: absorbe primero el escudo azul (estilo Free Fire / Fortnite)
@@ -3821,7 +4131,7 @@ final class GameModel: ObservableObject {
         inflationPumpsCount = 0
         teammateRevivePumps = 0
         playerHealth = maxPlayerHealth
-        playerShield = 100.0
+        playerShield = maxPlayerShield
         recoveryTimeRemaining = 0
         heldTool = .flashlight
         isTeammateBoostingRecovery = false
@@ -3912,7 +4222,7 @@ final class GameModel: ObservableObject {
 
     func restartCooperativeMatch(fromNetwork: Bool = false) {
         playerHealth = maxPlayerHealth
-        playerShield = 100.0
+        playerShield = maxPlayerShield
         playerScore = 0
         remotePlayerHealth = 100.0
         remotePlayerShield = 100.0
@@ -3925,6 +4235,23 @@ final class GameModel: ObservableObject {
         let isVersusOrLightBattle = isAnyMultiplayerConnected && (multiplayer.mode == .versus || multiplayer.mode == .lightBattle)
         let shouldDoLightsPrep = !isVersusOrLightBattle && !UserDefaults.standard.bool(forKey: "hasCompletedLightsPrepTutorial")
         currentWave = shouldDoLightsPrep ? 0 : 1
+        shownStoryMilestones.removeAll()
+        audio.setMusicStoryPhase(shouldDoLightsPrep ? .darkness : .combat)
+        if shouldDoLightsPrep {
+            showStoryBeat(
+                id: "wave_0_blackout",
+                title: "🌑 PRÓLOGO · EL APAGÓN",
+                text: "El Salón quedó sumergido en oscuridad. Usa tu linterna y enciende las 4 luces para devolverle la vida.",
+                duration: 7.5
+            )
+        } else {
+            showStoryBeat(
+                id: "wave_1_awakening",
+                title: "CAPÍTULO I · EL DESPERTAR",
+                text: "La luz regresó al Salón… y atrajo a los Fotófagos que buscan devorarla.",
+                duration: 6.0
+            )
+        }
         botsRemainingInWave = 2
         totalBotsInWave = 2
         isWaveIntermission = false
@@ -3953,7 +4280,7 @@ final class GameModel: ObservableObject {
 
     func respawnPlayer() {
         playerHealth = maxPlayerHealth
-        playerShield = 100.0
+        playerShield = maxPlayerShield
         playerScore = 0
         isDefeated = false
         isTeamDefeated = false
@@ -3965,6 +4292,23 @@ final class GameModel: ObservableObject {
         let isVersusOrLightBattle = isAnyMultiplayerConnected && (multiplayer.mode == .versus || multiplayer.mode == .lightBattle)
         let shouldDoLightsPrep = !isVersusOrLightBattle && !UserDefaults.standard.bool(forKey: "hasCompletedLightsPrepTutorial")
         currentWave = shouldDoLightsPrep ? 0 : 1
+        shownStoryMilestones.removeAll()
+        audio.setMusicStoryPhase(shouldDoLightsPrep ? .darkness : .combat)
+        if shouldDoLightsPrep {
+            showStoryBeat(
+                id: "wave_0_blackout",
+                title: "🌑 PRÓLOGO · EL APAGÓN",
+                text: "El Salón quedó sumergido en oscuridad. Usa tu linterna y enciende las 4 luces para devolverle la vida.",
+                duration: 7.5
+            )
+        } else {
+            showStoryBeat(
+                id: "wave_1_awakening",
+                title: "CAPÍTULO I · EL DESPERTAR",
+                text: "La luz regresó al Salón… y atrajo a los Fotófagos que buscan devorarla.",
+                duration: 6.0
+            )
+        }
         botsRemainingInWave = 2
         totalBotsInWave = 2
         isWaveIntermission = false
@@ -3986,6 +4330,18 @@ final class GameModel: ObservableObject {
             withAnimation {
                 self?.showsFlashlightGuideBanner = false
             }
+        }
+    }
+
+    /// Lo mismo que el botón ACCIÓN: cofre cercano > cubrirse > encender/apagar luz.
+    func performContextualAction() {
+        guard !isDefeated, !isRecoveringInChamber else { return }
+        if activeChestMinigameID == nil, let chestID = nearbyChestID {
+            activeChestMinigameID = chestID
+        } else if isNearCoverRock || isCoverActive {
+            toggleCover()
+        } else if nearbyLight != nil {
+            toggleNearbyLight()
         }
     }
 
@@ -5704,9 +6060,19 @@ final class ChiptuneAudioEngine {
     private var pendingGolem: SIMD3<Float>? = nil
     private var golemVolume: Float = 0
     private let audioQueue = DispatchQueue(label: "com.codex.salonjoystick3d.audio", qos: .userInitiated)
+    enum MusicStoryPhase: Equatable {
+        case darkness
+        case combat
+        case intenseCombat
+        case boss
+    }
     private var musicBuffer: AVAudioPCMBuffer?
+    private var darknessMusicBuffer: AVAudioPCMBuffer?
+    private var intenseCombatMusicBuffer: AVAudioPCMBuffer?
+    private var bossMusicBuffer: AVAudioPCMBuffer?
     private var rainbowMusicBuffer: AVAudioPCMBuffer?
     private var underwaterMusicBuffer: AVAudioPCMBuffer?
+    private var musicStoryPhase: MusicStoryPhase = .combat
     private var isInRainbowHallZone = false
     private var isInUnderwaterZone = false
     private var waterBuffer: AVAudioPCMBuffer?
@@ -5832,31 +6198,55 @@ final class ChiptuneAudioEngine {
                 self.waterNode.volume = 0
             }
 
-            self.musicNode.stop()
-            let activeBuffer: AVAudioPCMBuffer?
-            let targetVol: Float
+            self.refreshActiveMusicTrackLocked()
+        }
+    }
 
-            if isUnderwater {
-                activeBuffer = self.underwaterMusicBuffer ?? self.musicBuffer
-                targetVol = self.musicEnabled ? 0.42 : 0
-                // La música subacuática ya tiene arreglo y ecualización abisal de alta definición;
-                // bypass en el low-pass para evitar resonancias o amortiguación innecesaria.
-                self.underwaterEQ.bands[0].bypass = true
-            } else if isRainbowHall {
-                activeBuffer = self.rainbowMusicBuffer ?? self.musicBuffer
-                targetVol = self.musicEnabled ? 0.35 : 0
-                self.underwaterEQ.bands[0].bypass = true
-            } else {
-                activeBuffer = self.musicBuffer
-                targetVol = self.musicEnabled ? 0.28 : 0
-                self.underwaterEQ.bands[0].bypass = true
-            }
+    func setMusicStoryPhase(_ phase: MusicStoryPhase) {
+        audioQueue.async { [weak self] in
+            guard let self else { return }
+            guard self.musicStoryPhase != phase else { return }
+            self.musicStoryPhase = phase
+            guard self.started else { return }
+            self.refreshActiveMusicTrackLocked()
+        }
+    }
 
-            if let activeBuffer {
-                self.musicNode.volume = targetVol
-                self.musicNode.scheduleBuffer(activeBuffer, at: nil, options: .loops)
-                self.musicNode.play()
-            }
+    private func refreshActiveMusicTrackLocked() {
+        self.musicNode.stop()
+        let activeBuffer: AVAudioPCMBuffer?
+        let targetVol: Float
+
+        if self.musicStoryPhase == .boss {
+            activeBuffer = self.bossMusicBuffer ?? self.intenseCombatMusicBuffer ?? self.musicBuffer
+            targetVol = self.musicEnabled ? 0.38 : 0
+            self.underwaterEQ.bands[0].bypass = true
+        } else if self.musicStoryPhase == .darkness {
+            activeBuffer = self.darknessMusicBuffer ?? self.musicBuffer
+            targetVol = self.musicEnabled ? 0.34 : 0
+            self.underwaterEQ.bands[0].bypass = true
+        } else if self.isInUnderwaterZone {
+            activeBuffer = self.underwaterMusicBuffer ?? self.musicBuffer
+            targetVol = self.musicEnabled ? 0.42 : 0
+            self.underwaterEQ.bands[0].bypass = true
+        } else if self.isInRainbowHallZone {
+            activeBuffer = self.rainbowMusicBuffer ?? self.musicBuffer
+            targetVol = self.musicEnabled ? 0.35 : 0
+            self.underwaterEQ.bands[0].bypass = true
+        } else if self.musicStoryPhase == .intenseCombat {
+            activeBuffer = self.intenseCombatMusicBuffer ?? self.musicBuffer
+            targetVol = self.musicEnabled ? 0.33 : 0
+            self.underwaterEQ.bands[0].bypass = true
+        } else {
+            activeBuffer = self.musicBuffer
+            targetVol = self.musicEnabled ? 0.28 : 0
+            self.underwaterEQ.bands[0].bypass = true
+        }
+
+        if let activeBuffer {
+            self.musicNode.volume = targetVol
+            self.musicNode.scheduleBuffer(activeBuffer, at: nil, options: .loops)
+            self.musicNode.play()
         }
     }
 
@@ -5896,6 +6286,9 @@ final class ChiptuneAudioEngine {
         do {
             if musicBuffer == nil {
                 musicBuffer = makeMusicBuffer()
+                darknessMusicBuffer = makeDarknessMusicBuffer()
+                intenseCombatMusicBuffer = makeIntenseCombatMusicBuffer()
+                bossMusicBuffer = makeBossMusicBuffer()
                 rainbowMusicBuffer = makeRainbowMusicBuffer()
                 underwaterMusicBuffer = makeUnderwaterMusicBuffer()
                 waterBuffer = makeWaterBuffer()
@@ -6195,6 +6588,32 @@ final class ChiptuneAudioEngine {
         voice.reverbBlend = usingHeadphones ? (isInUnderwaterZone ? 0.25 : reverb * 0.4) : 0
         voice.scheduleBuffer(mono, at: nil)
         voice.play()
+    }
+
+    private var botChargeBuffer: AVAudioPCMBuffer?
+    /// ⚠️ Carga del láser enemigo: chirrido ascendente de 0.5 s (aviso para cubrirte o subir el escudo).
+    private func makeBotChargeBuffer() -> AVAudioPCMBuffer? {
+        let sr = monoFormat.sampleRate, n = Int(sr * 0.5)
+        guard let buf = AVAudioPCMBuffer(pcmFormat: monoFormat, frameCapacity: AVAudioFrameCount(n)), let d = buf.floatChannelData?[0] else { return nil }
+        var phase: Double = 0
+        for i in 0..<n {
+            let t = Double(i) / sr
+            let f = 420 + 1500 * pow(t / 0.5, 1.6)
+            phase += 2 * .pi * f / sr
+            let env = min(1, t * 30) * (0.55 + 0.45 * t / 0.5) * (t > 0.46 ? max(0, (0.5 - t) / 0.04) : 1)
+            let trem = 0.75 + 0.25 * sin(2 * .pi * 28 * t)
+            d[i] = Float((sin(phase) * 0.6 + sin(phase * 2.01) * 0.2) * env * trem * 0.7)
+        }
+        buf.frameLength = AVAudioFrameCount(n)
+        return buf
+    }
+
+    func playBotLaserCharge(at position: SIMD3<Float>) {
+        audioQueue.async { [weak self] in
+            guard let self, self.effectsEnabled else { return }
+            if self.botChargeBuffer == nil { self.botChargeBuffer = self.makeBotChargeBuffer() }
+            self.playSpatial(self.botChargeBuffer, at: position, volume: 0.9, reverb: 0.1)
+        }
     }
 
     /// Un enemigo enciende su láser: se oye desde su mano, a su distancia real.
@@ -7152,6 +7571,131 @@ final class ChiptuneAudioEngine {
             channels[1][frame] = sample
         }
 
+        return buffer
+    }
+
+    // 🌑 Banda Ambiental de Oscuridad / Prólogo ("El Apagón" — Do menor minimalista y misterioso)
+    private func makeDarknessMusicBuffer() -> AVAudioPCMBuffer? {
+        let duration = 8.0
+        let frameCount = AVAudioFrameCount(format.sampleRate * duration)
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount),
+              let channels = buffer.floatChannelData else {
+            return nil
+        }
+        buffer.frameLength = frameCount
+
+        let chimeNotes: [Double] = [523.25, 0, 622.25, 0, 783.99, 0, 466.16, 392.00]
+        let bassRoots: [Double] = [65.41, 65.41, 58.27, 61.74]
+
+        for frame in 0..<Int(frameCount) {
+            let t = Double(frame) / format.sampleRate
+            let section = min(3, Int(t / 2.0))
+            let chimeIdx = min(chimeNotes.count - 1, Int(t / 1.0))
+            let chimeT = t.truncatingRemainder(dividingBy: 1.0)
+            let swell = 0.65 + 0.35 * sin(2 * Double.pi * 0.25 * t)
+            let drone = (sin(2 * Double.pi * bassRoots[section] * t) * 0.028 +
+                         sin(2 * Double.pi * bassRoots[section] * 1.5 * t) * 0.014) * swell
+            var chime = 0.0
+            if chimeNotes[chimeIdx] > 0 {
+                let env = min(1.0, chimeT / 0.02) * exp(-chimeT * 3.2)
+                chime = (sin(2 * Double.pi * chimeNotes[chimeIdx] * t) +
+                         sin(2 * Double.pi * chimeNotes[chimeIdx] * 2.0 * t) * 0.18) * 0.022 * env
+            }
+            let sampleL = Float(drone + chime * 0.92)
+            let sampleR = Float(drone + chime * 1.04)
+            channels[0][frame] = sampleL
+            channels[1][frame] = sampleR
+        }
+        return buffer
+    }
+
+    // ⚡ Combate Intenso (Oleadas 5–14 con Drones — pulso synth rápido en La menor)
+    private func makeIntenseCombatMusicBuffer() -> AVAudioPCMBuffer? {
+        let duration = 8.0
+        let frameCount = AVAudioFrameCount(format.sampleRate * duration)
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount),
+              let channels = buffer.floatChannelData else {
+            return nil
+        }
+        buffer.frameLength = frameCount
+
+        let arp: [Double] = [
+            440.00, 523.25, 659.25, 523.25, 440.00, 659.25, 783.99, 659.25,
+            349.23, 440.00, 523.25, 440.00, 349.23, 523.25, 659.25, 523.25,
+            392.00, 493.88, 587.33, 493.88, 392.00, 587.33, 783.99, 587.33,
+            329.63, 415.30, 493.88, 659.25, 587.33, 493.88, 415.30, 329.63
+        ]
+        let bass: [Double] = [110.00, 87.31, 98.00, 82.41]
+
+        for frame in 0..<Int(frameCount) {
+            let t = Double(frame) / format.sampleRate
+            let section = min(3, Int(t / 2.0))
+            let stepDur = 0.25
+            let idx = min(arp.count - 1, Int(t / stepDur))
+            let stepT = t.truncatingRemainder(dividingBy: stepDur)
+            let env = min(1.0, stepT / 0.008) * exp(-stepT * 7.5)
+            let leadPhase = 2 * Double.pi * arp[idx] * t
+            let lead = (sin(leadPhase) + sin(leadPhase * 2) * 0.22 + sin(leadPhase * 3) * 0.10) * 0.032 * env
+
+            let bassEnv = exp(-stepT * 6.0)
+            let bassOsc = (sin(2 * Double.pi * bass[section] * t) + sin(4 * Double.pi * bass[section] * t) * 0.35) * 0.024 * bassEnv
+
+            // Pulso de bombo cada 0.5 s
+            let beatT = t.truncatingRemainder(dividingBy: 0.5)
+            let kickFreq = 110.0 * exp(-beatT * 18.0) + 42.0
+            let kick = sin(2 * Double.pi * kickFreq * beatT) * exp(-beatT * 14.0) * 0.028
+
+            let sample = Float(lead + bassOsc + kick)
+            channels[0][frame] = sample * 0.97
+            channels[1][frame] = sample * 1.03
+        }
+        return buffer
+    }
+
+    // 👑 Tema Épico de Jefe — Oleada 15: Gólem de Vantablack (Re menor / Mi♭ frigio dramático)
+    private func makeBossMusicBuffer() -> AVAudioPCMBuffer? {
+        let duration = 8.0
+        let frameCount = AVAudioFrameCount(format.sampleRate * duration)
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount),
+              let channels = buffer.floatChannelData else {
+            return nil
+        }
+        buffer.frameLength = frameCount
+
+        let bossLead: [Double] = [
+            293.66, 311.13, 349.23, 440.00, 466.16, 440.00, 349.23, 311.13,
+            293.66, 440.00, 587.33, 622.25, 587.33, 466.16, 440.00, 349.23,
+            311.13, 349.23, 466.16, 587.33, 622.25, 587.33, 466.16, 349.23,
+            277.18, 329.63, 440.00, 554.37, 587.33, 554.37, 440.00, 329.63
+        ]
+        let bossBass: [Double] = [73.42, 77.78, 65.41, 55.00]
+
+        for frame in 0..<Int(frameCount) {
+            let t = Double(frame) / format.sampleRate
+            let section = min(3, Int(t / 2.0))
+            let stepDur = 0.25
+            let idx = min(bossLead.count - 1, Int(t / stepDur))
+            let stepT = t.truncatingRemainder(dividingBy: stepDur)
+
+            let leadEnv = min(1.0, stepT / 0.006) * exp(-stepT * 5.8)
+            let p = 2 * Double.pi * bossLead[idx] * t
+            let lead = (sin(p) + sin(p * 2) * 0.30 + sin(p * 3) * 0.16) * 0.036 * leadEnv
+
+            // Bajo orquestal pesado y palpitante
+            let subEnv = 0.45 + 0.55 * exp(-stepT * 5.0)
+            let sub = (sin(2 * Double.pi * bossBass[section] * t) * 0.036 +
+                       sin(4 * Double.pi * bossBass[section] * t) * 0.022 +
+                       sin(6 * Double.pi * bossBass[section] * t) * 0.010) * subEnv
+
+            // Timbales / bombo doble épico cada 0.5 s
+            let beatT = t.truncatingRemainder(dividingBy: 0.5)
+            let stompFreq = 130.0 * exp(-beatT * 16.0) + 46.0
+            let stomp = sin(2 * Double.pi * stompFreq * beatT) * exp(-beatT * 11.0) * 0.040
+
+            let sample = Float(lead + sub + stomp)
+            channels[0][frame] = sample * 0.98
+            channels[1][frame] = sample * 1.02
+        }
         return buffer
     }
 
@@ -9413,6 +9957,34 @@ struct GameOptionsSheet: View {
                             .padding(.vertical, 4)
                         }
                     case .controls:
+                        Section("🎚️ Dificultad de la Campaña") {
+                            Picker("Dificultad", selection: $model.difficultyLevel) {
+                                Text("Fácil").tag(0)
+                                Text("Normal").tag(1)
+                                Text("Difícil").tag(2)
+                            }
+                            .pickerStyle(.segmented)
+                            Text(model.difficultyLevel == 0
+                                 ? "Menos enemigos, menos daño y más tiempo de aviso antes de cada disparo."
+                                 : (model.difficultyLevel == 1
+                                    ? "Equilibrada: la dificultad sube poco a poco y los drones aparecen en la oleada 6."
+                                    : "La curva original: muchos enemigos, daño alto y poco aviso."))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            HStack {
+                                Label("Punto de control", systemImage: "flag.fill")
+                                Spacer()
+                                Text("Oleada \(model.campaignCheckpointWave)")
+                                    .foregroundStyle(.secondary)
+                            }
+                            HStack {
+                                Label("Crónica de Lumi", systemImage: "book.closed.fill")
+                                Spacer()
+                                Text("\(model.chronicleChaptersUnlocked)/\(LumiChronicleChapter.all.count) capítulos")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+
                         Section("🎮 Mando Inalámbrico") {
                             HStack {
                                 Label(
@@ -10197,7 +10769,7 @@ struct WarpCircleButton: View {
             VStack(spacing: 1) {
                 Image(systemName: "bolt.shield.fill")
                     .font(.system(size: 16, weight: .bold))
-                Text("WARP")
+                Text("BLINK")
                     .font(.system(size: 7, weight: .black, design: .monospaced))
             }
             .foregroundStyle(model.showsLightRadialMenu ? .black : Color.cyan)
@@ -10212,7 +10784,7 @@ struct WarpCircleButton: View {
             .shadow(color: Color.cyan.opacity(model.showsLightRadialMenu ? 0.6 : 0.15), radius: 6)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Menú Radial de Teletransporte")
+        .accessibilityLabel("Menú Radial de Blink")
     }
 }
 
@@ -11616,88 +12188,238 @@ struct CinematicPrologueView: View {
 
 struct CampaignVictoryModalView: View {
     @ObservedObject var model: GameModel
+    @State private var epilogueIndex: Int = 0
+    @State private var showingSummary: Bool = false
+    @State private var kenBurnsActive: Bool = false
+
+    private struct EpilogueSlide {
+        let imageName: String
+        let chapterLabel: String
+        let title: String
+        let caption: String
+    }
+
+    private let slides: [EpilogueSlide] = [
+        EpilogueSlide(
+            imageName: "Epilogue1Redemption",
+            chapterLabel: "EPÍLOGO I · LA REDENCIÓN DE UMBRA",
+            title: "La sombra recuerda la luz",
+            caption: "Al quebrarse su armadura de Vantablack, el núcleo de Umbra vuelve a brillar en oro. El antiguo guardián, por fin libre del Apagón, descansa en paz."
+        ),
+        EpilogueSlide(
+            imageName: "Epilogue2Dawn",
+            chapterLabel: "EPÍLOGO II · EL AMANECER DEL PLANETA",
+            title: "La luz regresa al mundo",
+            caption: "El pulso del Chrono-Core asciende desde el Salón Arcoíris hacia el cielo. Los océanos, las torres y cada rincón del planeta vuelven a iluminarse."
+        ),
+        EpilogueSlide(
+            imageName: "Epilogue3Guardian",
+            chapterLabel: "EPÍLOGO III · EL NUEVO GUARDIÁN",
+            title: "El ciclo se cierra",
+            caption: "Un nuevo amanecer comienza. Lumi —la pequeña chispa que no se rindió ante la oscuridad— vela ahora sobre un mundo restaurado."
+        )
+    ]
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.80)
+            Color.black.ignoresSafeArea()
+
+            if !showingSummary, slides.indices.contains(epilogueIndex) {
+                let slide = slides[epilogueIndex]
+                GeometryReader { geo in
+                    Image(slide.imageName)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .scaleEffect(kenBurnsActive ? 1.11 : 1.0)
+                        .offset(x: kenBurnsActive ? -10 : 10)
+                        .clipped()
+                        .animation(.easeInOut(duration: 7.5), value: kenBurnsActive)
+                }
                 .ignoresSafeArea()
 
-            VStack(spacing: 16) {
-                // Shiny Crown Icon
-                ZStack {
-                    Circle()
-                        .fill(RadialGradient(colors: [Color.yellow.opacity(0.35), Color.clear], center: .center, startRadius: 10, endRadius: 65))
-                        .frame(width: 96, height: 96)
-                    Image(systemName: "crown.fill")
-                        .font(.system(size: 48))
-                        .foregroundStyle(LinearGradient(colors: [.yellow, .orange], startPoint: .top, endPoint: .bottom))
-                        .shadow(color: .yellow.opacity(0.85), radius: 14)
-                }
+                LinearGradient(
+                    colors: [Color.black.opacity(0.65), Color.clear, Color.black.opacity(0.88)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
 
-                Text("¡LUMINA RESCATADA AL 100%!")
-                    .font(.system(size: 24, weight: .black, design: .rounded))
-                    .foregroundStyle(LinearGradient(colors: [.white, .yellow], startPoint: .top, endPoint: .bottom))
-                    .multilineTextAlignment(.center)
-
-                Text("CAMPAÑA PRINCIPAL SUPERADA")
-                    .font(.system(size: 11, weight: .black, design: .monospaced))
-                    .foregroundStyle(Color.cyan)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 4)
-                    .background(Color.cyan.opacity(0.18), in: Capsule())
-                    .overlay(Capsule().stroke(Color.cyan.opacity(0.7), lineWidth: 1))
-
-                Text("¡Has vencido a las 15 oleadas invasoras de Vantablack! Las 4 luminarias resplandecen y el santuario de los Slimes está purificado.")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.92))
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 16)
-
-                VStack(spacing: 5) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "infinity")
-                            .foregroundStyle(.pink)
-                            .font(.system(size: 15, weight: .bold))
-                        Text("DESBLOQUEADO: MODO SUPERVIVENCIA INFINITA")
-                            .font(.system(size: 11, weight: .black))
-                            .foregroundStyle(.white)
+                VStack {
+                    HStack {
+                        HStack(spacing: 6) {
+                            ForEach(0..<slides.count, id: \.self) { idx in
+                                Capsule()
+                                    .fill(idx <= epilogueIndex ? Color.yellow : Color.white.opacity(0.28))
+                                    .frame(width: idx == epilogueIndex ? 28 : 12, height: 4)
+                            }
+                        }
+                        Spacer()
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.35)) {
+                                showingSummary = true
+                            }
+                        } label: {
+                            Text("Omitir")
+                                .font(.system(size: 12, weight: .bold, design: .rounded))
+                                .foregroundStyle(.white.opacity(0.85))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 6)
+                                .background(Color.black.opacity(0.55), in: Capsule())
+                                .overlay(Capsule().stroke(Color.white.opacity(0.25), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
                     }
-                    Text("A partir de ahora, Oleada 16+ sin interrupciones del lore. Pura destreza, reflejos con el espejo y récords.")
-                        .font(.system(size: 10.5, weight: .regular))
-                        .foregroundStyle(.white.opacity(0.70))
+                    .padding(.horizontal, 24)
+                    .padding(.top, 18)
+
+                    Spacer()
+
+                    VStack(spacing: 10) {
+                        Text(slide.chapterLabel)
+                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                            .foregroundStyle(.cyan)
+                            .tracking(1.6)
+                        Text(slide.title)
+                            .font(.system(size: 26, weight: .black, design: .serif))
+                            .foregroundStyle(LinearGradient(colors: [.white, .yellow], startPoint: .top, endPoint: .bottom))
+                            .multilineTextAlignment(.center)
+                        Text(slide.caption)
+                            .font(.system(size: 14.5, weight: .medium, design: .serif))
+                            .foregroundStyle(.white.opacity(0.94))
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 560)
+                            .padding(.bottom, 6)
+
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            advanceSlide()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(epilogueIndex < slides.count - 1 ? "Siguiente escena" : "Ver recompensa final")
+                                    .font(.system(size: 13, weight: .black, design: .rounded))
+                                Image(systemName: "arrow.right")
+                                    .font(.system(size: 12, weight: .black))
+                            }
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 22)
+                            .padding(.vertical, 10)
+                            .background(LinearGradient(colors: [.yellow, .orange], startPoint: .leading, endPoint: .trailing), in: Capsule())
+                            .shadow(color: .yellow.opacity(0.45), radius: 10)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 28)
+                    .padding(.bottom, 26)
+                }
+                .id(epilogueIndex)
+                .transition(.opacity)
+                .onAppear {
+                    kenBurnsActive = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                        kenBurnsActive = true
+                    }
+                }
+            } else {
+                Image("Epilogue3Guardian")
+                    .resizable()
+                    .scaledToFill()
+                    .ignoresSafeArea()
+                    .blur(radius: 10)
+                    .opacity(0.35)
+
+                VStack(spacing: 16) {
+                    // Shiny Crown Icon
+                    ZStack {
+                        Circle()
+                            .fill(RadialGradient(colors: [Color.yellow.opacity(0.35), Color.clear], center: .center, startRadius: 10, endRadius: 65))
+                            .frame(width: 96, height: 96)
+                        Image(systemName: "crown.fill")
+                            .font(.system(size: 48))
+                            .foregroundStyle(LinearGradient(colors: [.yellow, .orange], startPoint: .top, endPoint: .bottom))
+                            .shadow(color: .yellow.opacity(0.85), radius: 14)
+                    }
+
+                    Text("¡LUMINA RESCATADA AL 100%!")
+                        .font(.system(size: 24, weight: .black, design: .rounded))
+                        .foregroundStyle(LinearGradient(colors: [.white, .yellow], startPoint: .top, endPoint: .bottom))
                         .multilineTextAlignment(.center)
-                }
-                .padding(10)
-                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
 
-                Button {
-                    UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
-                    model.showsCampaignVictoryModal = false
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "flame.fill")
-                        Text("CONTINUAR A LA OLEADA 16 (SUPERVIVENCIA)")
-                            .font(.system(size: 13, weight: .black, design: .rounded))
+                    Text("CAMPAÑA PRINCIPAL SUPERADA")
+                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                        .foregroundStyle(Color.cyan)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 4)
+                        .background(Color.cyan.opacity(0.18), in: Capsule())
+                        .overlay(Capsule().stroke(Color.cyan.opacity(0.7), lineWidth: 1))
+
+                    Text("¡Has redimido a Umbra y devuelto la luz a todo el planeta! Las 4 luminarias resplandecen y el santuario de Lumi brilla de nuevo.")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 16)
+
+                    VStack(spacing: 5) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "infinity")
+                                .foregroundStyle(.pink)
+                                .font(.system(size: 15, weight: .bold))
+                            Text("DESBLOQUEADO: MODO SUPERVIVENCIA INFINITA")
+                                .font(.system(size: 11, weight: .black))
+                                .foregroundStyle(.white)
+                        }
+                        Text("A partir de ahora, Oleada 16+ sin interrupciones del lore. Pura destreza, vuelo, reflejos con el espejo y récords.")
+                            .font(.system(size: 10.5, weight: .regular))
+                            .foregroundStyle(.white.opacity(0.70))
+                            .multilineTextAlignment(.center)
                     }
-                    .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 13)
-                    .background(
-                        LinearGradient(colors: [Color.yellow, Color.orange], startPoint: .leading, endPoint: .trailing),
-                        in: RoundedRectangle(cornerRadius: 14)
-                    )
-                    .shadow(color: Color.yellow.opacity(0.5), radius: 8)
+                    .padding(10)
+                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+
+                    Button {
+                        UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                        model.showsCampaignVictoryModal = false
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "flame.fill")
+                            Text("CONTINUAR A LA OLEADA 16 (SUPERVIVENCIA)")
+                                .font(.system(size: 13, weight: .black, design: .rounded))
+                        }
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(
+                            LinearGradient(colors: [Color.yellow, Color.orange], startPoint: .leading, endPoint: .trailing),
+                            in: RoundedRectangle(cornerRadius: 14)
+                        )
+                        .shadow(color: Color.yellow.opacity(0.5), radius: 8)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 14)
                 }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 14)
+                .padding(20)
+                .frame(maxWidth: 440)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
+                .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 24))
+                .overlay(RoundedRectangle(cornerRadius: 24).stroke(Color.yellow.opacity(0.7), lineWidth: 1.5))
+                .shadow(color: Color.black.opacity(0.85), radius: 24)
+                .padding(.horizontal, 20)
+                .transition(.scale.combined(with: .opacity))
             }
-            .padding(20)
-            .frame(maxWidth: 420)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
-            .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 24))
-            .overlay(RoundedRectangle(cornerRadius: 24).stroke(Color.yellow.opacity(0.7), lineWidth: 1.5))
-            .shadow(color: Color.black.opacity(0.85), radius: 24)
-            .padding(.horizontal, 20)
+        }
+    }
+
+    private func advanceSlide() {
+        withAnimation(.easeInOut(duration: 0.45)) {
+            if epilogueIndex + 1 < slides.count {
+                epilogueIndex += 1
+                kenBurnsActive = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    kenBurnsActive = true
+                }
+            } else {
+                showingSummary = true
+            }
         }
     }
 }
@@ -12276,6 +12998,10 @@ struct QuantumChestMinigameView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var isUnlocked: Bool = false
+    /// 📜 Capítulo de la crónica que cuenta este cofre (se fija al abrir, antes de ganarlo)
+    @State private var chapterAtOpen: LumiChronicleChapter?
+    @State private var chapterNumberAtOpen = 0
+    @State private var storyDismissed = false
     @State private var rewardBurstScale: CGFloat = 0.4
     @State private var rewardGlowOpacity: Double = 0.0
 
@@ -12345,7 +13071,7 @@ struct QuantumChestMinigameView: View {
             .padding(.vertical, 10)
 
             if isUnlocked {
-                let pts = (chestID == 5) ? 1000 : 500
+                let pts = (chestID == 5 || chestID == 9) ? 1000 : 500
                 ZStack {
                     Color.black.opacity(0.68).ignoresSafeArea()
                     VStack(spacing: 12) {
@@ -12362,6 +13088,18 @@ struct QuantumChestMinigameView: View {
                         Text("✨ ¡TESORO OBTENIDO!")
                             .font(.system(size: 20, weight: .black, design: .rounded))
                             .foregroundStyle(.yellow)
+                        if let chapter = chapterAtOpen {
+                            VStack(spacing: 4) {
+                                Label(chapter.reward.name, systemImage: chapter.reward.icon)
+                                    .font(.system(size: 16, weight: .black))
+                                    .foregroundStyle(.green)
+                                Text(chapter.reward.howTo)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.9))
+                                    .multilineTextAlignment(.center)
+                                    .frame(maxWidth: 380)
+                            }
+                        }
                         HStack(spacing: 10) {
                             Text("+\(pts) PTS")
                                 .padding(.horizontal, 10).padding(.vertical, 5)
@@ -12385,6 +13123,20 @@ struct QuantumChestMinigameView: View {
                     .scaleEffect(rewardBurstScale)
                 }
                 .transition(.opacity)
+            }
+
+            // 📜 Historia del capítulo antes de jugar el minijuego
+            if let chapter = chapterAtOpen, !storyDismissed, !isUnlocked {
+                ChronicleStoryCard(chapter: chapter, chapterNumber: chapterNumberAtOpen) {
+                    withAnimation(.easeOut(duration: 0.3)) { storyDismissed = true }
+                }
+                .transition(.opacity)
+            }
+        }
+        .onAppear {
+            if chapterAtOpen == nil {
+                chapterAtOpen = model.nextChronicleChapter
+                chapterNumberAtOpen = model.chronicleChaptersUnlocked + 1
             }
         }
     }
@@ -13002,8 +13754,7 @@ struct QuickScoreboardView: View {
 struct KeyboardHelpView: View {
     private let rows: [(String, LocalizedStringKey)] = [
         ("W A S D", "Moverse"), ("Arrastrar", "Cámara"), ("Espacio", "Saltar"),
-        ("1 · 2 · 3", "Linterna · Láser · Espejo"), ("E", "Encender luz"), ("Q", "Slow-Mo"),
-        ("C", "Cubrirse"), ("Tab", "Marcador"), ("M", "Micrófono"), ("H", "Ocultar guía")
+        ("1 · 2 · 3", "Linterna · Láser · Espejo"), ("F", "Linterna"), ("E", "Acción (cofre · cubrirse · luz)"), ("Q", "Slow-Mo"), ("Shift", "Esquive (Crónica III)"), ("R", "Pulso de Luz (Crónica VII)"), ("Tab", "Marcador"), ("M", "Micrófono"), ("H", "Ocultar guía")
     ]
 
     var body: some View {
@@ -13023,5 +13774,39 @@ struct KeyboardHelpView: View {
         }
         .padding(8)
         .background(Color.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+
+/// Botón circular de técnica con anillo de recarga.
+struct TechniqueButton: View {
+    let icon: String
+    let label: LocalizedStringKey
+    let tint: Color
+    let cooldown: Double
+    let total: Double
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                ZStack {
+                    Circle().fill(Color.black.opacity(0.5))
+                    Circle()
+                        .trim(from: 0, to: CGFloat(1 - min(1, cooldown / max(0.01, total))))
+                        .stroke(tint, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    Image(systemName: icon)
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundStyle(cooldown > 0 ? Color.white.opacity(0.4) : tint)
+                }
+                .frame(width: 50, height: 50)
+                Text(cooldown > 0 ? "\(Int(ceil(cooldown)))s" : label)
+                    .font(.system(size: 9, weight: .black, design: .monospaced))
+                    .foregroundStyle(.white)
+                    .shadow(radius: 2)
+            }
+        }
+        .disabled(cooldown > 0)
     }
 }

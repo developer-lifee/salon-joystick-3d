@@ -31,6 +31,9 @@ struct RTUniforms {
     float4 prevCameraRight;
     float4 prevCameraUp;
     float4 prevCameraForward;
+    // 🔦 Linterna de un jugador remoto: xyz = origen/dirección, w = 1 si está encendida
+    float4 remoteFlashOrigin;
+    float4 remoteFlashDirection;
 };
 
 struct RTLaserResult {
@@ -1903,6 +1906,20 @@ kernel void raytracePatio(
             direct += albedo * float3(0.24f, 0.48f, 0.62f);
         }
 
+        // 🔦 Linterna del compañero/rival remoto: mismo cono que la tuya, sin sombra (más barato)
+        if (uniforms.remoteFlashOrigin.w > 0.5f) {
+            float3 fromR = position - uniforms.remoteFlashOrigin.xyz;
+            float rDist = length(fromR);
+            float3 rToSurf = fromR / max(rDist, 1e-4f);
+            float rDot = dot(rToSurf, normalize(uniforms.remoteFlashDirection.xyz));
+            float rCone = smoothstep(0.955f, 0.992f, rDot) + smoothstep(0.88f, 0.96f, rDot) * 0.18f;
+            if (rCone > 0.005f && rDist < 25.0f && rDist > 0.3f) {
+                float rIncidence = saturate(dot(normal, -rToSurf));
+                float rPower = (16.5f / (1.0f + rDist * rDist * 0.16f)) * smoothstep(25.0f, 15.0f, rDist);
+                direct += albedo * float3(1.0f, 0.94f, 0.82f) * rPower * rCone * (0.14f + rIncidence * 0.86f);
+            }
+        }
+
         if (uniforms.toolParameters.x > 0.5f && uniforms.toolParameters.x < 1.5f) {
             float3 fromTool = position - uniforms.toolOrigin.xyz;
             float toolDistance = length(fromTool);
@@ -2318,6 +2335,14 @@ kernel void raytracePatio(
                      + float3(0.12f, 5.5f, 4.8f) * impactGlow;
     }
 
+    // 🔦 Haz visible (polvo en el aire) de la linterna del jugador remoto
+    if (uniforms.remoteFlashOrigin.w > 0.5f) {
+        float3 fStart = uniforms.remoteFlashOrigin.xyz;
+        float3 fEnd = fStart + normalize(uniforms.remoteFlashDirection.xyz) * 4.5f;
+        float haze = laserBeamIntensity(primaryOrigin, primaryDirection, firstSurfaceDistance, fStart, fEnd, pixelAngle, 6.0f);
+        accumulated += float3(1.0f, 0.92f, 0.75f) * (haze * 0.22f);
+    }
+
     if (laserResult.bot0End.w > 0.5f && laserResult.bot0Start.w > 0.5f &&
         length_squared(laserResult.bot0End.xyz - laserResult.bot0Start.xyz) > 0.04f &&
         length_squared(laserResult.bot0Start.xyz) > 0.04f) {
@@ -2331,7 +2356,8 @@ kernel void raytracePatio(
         if (hasBounce1) {
             botBeam += laserBeamIntensity(bounce1Origin, bounce1BeamDirection, bounce1Distance, laserResult.bot0Start.xyz, laserResult.bot0End.xyz, pixelAngle, 1.8f) * bounce1Throughput.x * 1.15f;
         }
-        accumulated += float3(9.5f, 0.08f, 0.02f) * (botBeam * 0.95f);
+        // 🟢 w = 2 → láser de un compañero/jugador remoto (verde, color de equipo)
+        accumulated += ((laserResult.bot0Start.w > 1.5f) ? float3(0.6f, 9.0f, 2.2f) : float3(9.5f, 0.08f, 0.02f)) * (botBeam * 0.95f);
     }
 
     if (laserResult.bot1End.w > 0.5f && laserResult.bot1Start.w > 0.5f &&
@@ -2347,7 +2373,8 @@ kernel void raytracePatio(
         if (hasBounce1) {
             botBeam += laserBeamIntensity(bounce1Origin, bounce1BeamDirection, bounce1Distance, laserResult.bot1Start.xyz, laserResult.bot1End.xyz, pixelAngle, 1.8f) * bounce1Throughput.x * 1.15f;
         }
-        accumulated += float3(9.5f, 0.08f, 0.02f) * (botBeam * 0.95f);
+        // 🟢 w = 2 → láser de un compañero/jugador remoto (verde, color de equipo)
+        accumulated += ((laserResult.bot1Start.w > 1.5f) ? float3(0.6f, 9.0f, 2.2f) : float3(9.5f, 0.08f, 0.02f)) * (botBeam * 0.95f);
     }
 
     if (laserResult.bot2End.w > 0.5f && laserResult.bot2Start.w > 0.5f &&
@@ -2363,7 +2390,8 @@ kernel void raytracePatio(
         if (hasBounce1) {
             botBeam += laserBeamIntensity(bounce1Origin, bounce1BeamDirection, bounce1Distance, laserResult.bot2Start.xyz, laserResult.bot2End.xyz, pixelAngle, 1.8f) * bounce1Throughput.x * 1.15f;
         }
-        accumulated += float3(9.2f, 0.14f, 4.5f) * (botBeam * 0.95f);
+        // 🟢 w = 2 → láser de un compañero/jugador remoto (verde, color de equipo)
+        accumulated += ((laserResult.bot2Start.w > 1.5f) ? float3(0.6f, 9.0f, 2.2f) : float3(9.2f, 0.14f, 4.5f)) * (botBeam * 0.95f);
     }
 
     if (laserResult.bot3End.w > 0.5f && laserResult.bot3Start.w > 0.5f &&
@@ -2379,7 +2407,8 @@ kernel void raytracePatio(
         if (hasBounce1) {
             botBeam += laserBeamIntensity(bounce1Origin, bounce1BeamDirection, bounce1Distance, laserResult.bot3Start.xyz, laserResult.bot3End.xyz, pixelAngle, 1.8f) * bounce1Throughput.x * 1.15f;
         }
-        accumulated += float3(8.5f, 0.12f, 6.2f) * (botBeam * 0.95f);
+        // 🟢 w = 2 → láser de un compañero/jugador remoto (verde, color de equipo)
+        accumulated += ((laserResult.bot3Start.w > 1.5f) ? float3(0.6f, 9.0f, 2.2f) : float3(8.5f, 0.12f, 6.2f)) * (botBeam * 0.95f);
     }
 
     if (laserResult.bot4End.w > 0.5f && laserResult.bot4Start.w > 0.5f &&
@@ -2395,7 +2424,8 @@ kernel void raytracePatio(
         if (hasBounce1) {
             botBeam += laserBeamIntensity(bounce1Origin, bounce1BeamDirection, bounce1Distance, laserResult.bot4Start.xyz, laserResult.bot4End.xyz, pixelAngle, 1.8f) * bounce1Throughput.x * 1.15f;
         }
-        accumulated += float3(7.5f, 0.10f, 8.8f) * (botBeam * 1.05f);
+        // 🟢 w = 2 → láser de un compañero/jugador remoto (verde, color de equipo)
+        accumulated += ((laserResult.bot4Start.w > 1.5f) ? float3(0.6f, 9.0f, 2.2f) : float3(7.5f, 0.10f, 8.8f)) * (botBeam * 1.05f);
     }
 
     if (isMirrorViewport) {

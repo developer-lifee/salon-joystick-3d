@@ -38,6 +38,8 @@ private struct RTUniforms {
     var prevCameraRight: SIMD4<Float> = .zero
     var prevCameraUp: SIMD4<Float> = .zero
     var prevCameraForward: SIMD4<Float> = .zero
+    var remoteFlashOrigin: SIMD4<Float> = .zero
+    var remoteFlashDirection: SIMD4<Float> = .zero
 }
 
 private struct RTLaserResult {
@@ -1139,6 +1141,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
     var flashlightBattery: Float = 1.0
     var onLaserBatteryUpdate: ((Float) -> Void)?
     var laserBattery: Float = 1.0
+    var laserRecharging: Bool = false
     var onMirrorHeatUpdate: ((Float, Bool) -> Void)?
     var mirrorHeat: Float = 0.0
     var mirrorOverheated: Bool = false
@@ -1224,7 +1227,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             on3DChestChallengeUpdate?(cid, remaining, active3DChestTimer)
         }
     }
-    static let chestsUseMinigames = true
+    static let chestsUseMinigames = false
     var onRainbowGateStatusUpdate: ((Bool, Int, Int) -> Void)?
     private var previousGateUnlocked: Bool = false
     var onDamageTaken: ((Float) -> Void)?
@@ -1287,7 +1290,12 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
         (2, SIMD3<Float>(0.0, -11.38, 27.0), 500),
         (3, SIMD3<Float>(-13.5, -11.38, 50.0), 500),
         (4, SIMD3<Float>( 13.5, -11.38, 50.0), 500),
-        (5, SIMD3<Float>(0.0, -10.90, 56.0), 1000)
+        (5, SIMD3<Float>(0.0, -10.90, 56.0), 1000),
+        // ☀️ Cofres de superficie (Crónica de Lumi): repartidos por todo el mapa, no solo bajo el agua
+        (6, SIMD3<Float>(14.0, 0.0, 14.0), 500),    // Salón principal, esquina del neón Sheerit
+        (7, SIMD3<Float>(-14.0, 0.0, -14.0), 500),  // Salón principal, esquina del neón de la piscina
+        (8, SIMD3<Float>(-8.5, 0.0, 24.0), 500),    // Entrada del Salón Arcoíris
+        (9, SIMD3<Float>(0.0, 3.50, 45.0), 1000)    // Cumbre Arcoíris (final del parkour)
     ]
 
     private let underwaterRelicsList: [(id: Int, center: SIMD3<Float>, points: Int)] = [
@@ -1459,6 +1467,94 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
     private var npcDeathPositions = [SIMD3<Float>](repeating: .zero, count: 5)
     var onNPCHealthsUpdate: (([Float]) -> Void)?
     private var botLaserActiveTimers = [Float](repeating: 0, count: 5)
+    /// ⚠️ Aviso previo al disparo: el bot "carga" el láser (brillo en la mano + sonido) antes de que haga daño
+    private var botLaserChargeTimers = [Float](repeating: 0, count: 5)
+
+    // MARK: 🎚️ Dificultad (0 = Fácil, 1 = Normal, 2 = Difícil) y progresión
+    var difficultyLevel: Int = 1
+    /// Oleada desde la que empieza la campaña tras morir (punto de control). 1 = desde el inicio.
+    var checkpointStartWave: Int = 1
+    var laserDamageMultiplier: Float = 1.0
+    var mirrorCoolingMultiplier: Float = 1.0
+    var perfectParryUnlocked = false
+    var piercingLaserUnlocked = false
+    var photonFlightUnlocked = false
+    private var isPhotonFlying = false
+    var onPerfectParry: (() -> Void)?
+    var onLightPulseStunned: ((Int) -> Void)?
+    var onBossPhaseChanged: ((Int) -> Void)?
+    private var lastReportedBossPhase: Int = 0
+    private var mirrorRaisedAt: Float = -10
+    private var lastHeldToolForParry: GameHeldTool = .none
+    private var dashTimeRemaining: Float = 0
+    private var dashInvulnerableRemaining: Float = 0
+    private var dashDirection = SIMD2<Float>(0, 0)
+    private var handledDashRequestID = 0
+    private var handledPulseRequestID = 0
+    private var npcStunTimers = [Float](repeating: 0, count: 5)
+
+    /// Cantidad de jugadores activos en cooperativo (1 en solitario, hasta 8 en escuadrón).
+    private var coopPlayerCount: Int {
+        guard !isVersusMode else { return 1 }
+        let extras = max(remoteAgents.count, isRemotePlayerConnected ? 1 : 0)
+        return max(1, min(8, 1 + extras))
+    }
+
+    /// Escalado dinámico de vida (+45% por cada compañero extra en cooperativo) + refuerzo del Jefe Final en Ronda 15.
+    private func scaledBotMaxHealth(for index: Int) -> Float {
+        let base = npcMaxHealths[min(index, npcMaxHealths.count - 1)]
+        let coopScale: Float = 1.0 + Float(coopPlayerCount - 1) * 0.45
+        let bossBonus: Float = (currentWave == 15 && index == 4) ? 1.85 : 1.0
+        return base * coopScale * bossBonus
+    }
+
+    private func botsForWave(_ w: Int) -> Int {
+        let base: Int
+        switch difficultyLevel {
+        case 0: base = max(2, min(14, w + 1))                       // Fácil: +1 por oleada, tope 14
+        case 2: base = (w == 1) ? 2 : ((w == 2) ? 3 : ((w == 3) ? 4 : (5 + (w - 4) * 2))) // Difícil: curva original
+        default: base = (w <= 3) ? (w + 1) : min(18, 5 + (w - 4))  // Normal: +1 por oleada desde la 4
+        }
+        let coopExtra = (coopPlayerCount - 1) * 2
+        return min(36, base + coopExtra)
+    }
+    private func botDamagePerSecond(_ w: Int) -> Float {
+        let k = Float(max(0, w - 1))
+        switch difficultyLevel {
+        case 0: return min(14, 8 + k * 0.9)
+        case 2: return 14 + min(16, k * 3.5)
+        default: return min(22, 10 + k * 1.6)
+        }
+    }
+    private func botCooldownSeconds(_ w: Int) -> Float {
+        let f = Float(w)
+        switch difficultyLevel {
+        case 0: return max(3.8, 6.0 - f * 0.20)
+        case 2: return max(2.2, 5.5 - f * 0.50)
+        default: return max(3.0, 5.5 - f * 0.30)
+        }
+    }
+    private func botAimSpeed(_ w: Int) -> Float {
+        let f = Float(w)
+        switch difficultyLevel {
+        case 0: return min(5.5, 2.6 + f * 0.30)
+        case 2: return min(10.0, 3.5 + f * 0.75)
+        default: return min(7.5, 3.0 + f * 0.45)
+        }
+    }
+    private func maxShooters(wave w: Int, alive: Int) -> Int {
+        let base: Int
+        switch difficultyLevel {
+        case 0: base = 1
+        case 2: base = (w >= 4 && alive >= 3) ? 2 : 1
+        default: base = (w >= 6 && alive >= 3) ? 2 : 1
+        }
+        let coopBonus = (coopPlayerCount - 1) / 2 // +1 tirador simultáneo cada 2 jugadores extra (hasta 5 con 8 jugadores)
+        return min(max(1, alive), min(5, base + coopBonus))
+    }
+    private var botChargeSeconds: Float { [0.9, 0.6, 0.35][max(0, min(2, difficultyLevel))] }
+    /// Desde qué oleada aparecen los drones (Fácil 7, Normal 6, Difícil 5)
+    private var droneStartWave: Int { [7, 6, 5][max(0, min(2, difficultyLevel))] }
     private var botLaserCooldownTimers = [Float](repeating: 5.0, count: 5)
     private var botImpactAudioCooldowns = [Float](repeating: 0, count: 5)
     private var botLaserPropagationDistances = [Float](repeating: 0, count: 5)
@@ -1482,6 +1578,17 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
         SIMD3<Float>(13.5, 0, 13.5),
         SIMD3<Float>(0, 0, 14.5)
     ]
+    private let rainbowSpawnPositions = [
+        SIMD3<Float>(-15.5, 0, 30.0),
+        SIMD3<Float>(15.5, 0, 30.0),
+        SIMD3<Float>(-15.5, 0, 56.0),
+        SIMD3<Float>(15.5, 0, 56.0),
+        SIMD3<Float>(0, 0, 62.0)
+    ]
+    private func activeSpawnPosition(for index: Int) -> SIMD3<Float> {
+        let pool = (playerPosition.z > 17.8 && isRainbowGateUnlocked) ? rainbowSpawnPositions : npcSpawnPositions
+        return pool[index % pool.count]
+    }
     private var floatPosition = SIMD3<Float>(-2.6, 0.015, -2.0)
     private var floatVelocity = SIMD2<Float>.zero
     private var dummyPositions: [SIMD3<Float>] = [
@@ -1754,6 +1861,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
     private var handledRespawnRequestID = 0
     private var handledDiveRequestID = 0
     private var diveQueued = false
+    private var dashQueued = false
 
     func resetSimulation() {
         playerPosition = initialSpawnPosition
@@ -1795,9 +1903,10 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                 npcPositions[i] = npcSpawnPositions[spawnIndex]
                 npcYaws[i] = Float.pi * (0.25 + Float(i) * 0.5)
                 npcRespawnTimers[i] = 0
-                npcHealths[i] = npcMaxHealths[i]
+                npcHealths[i] = scaledBotMaxHealth(for: i)
                 npcMeltProgress[i] = 0
                 botLaserActiveTimers[i] = 0
+                botLaserChargeTimers[i] = 0
                 botLaserCooldownTimers[i] = 6.5 + Float(i) * 2.0
                 botTeleportReactionTimers[i] = 0
                 botAimTargets[i] = npcSpawnPositions[spawnIndex] + SIMD3<Float>(0, 1.1, 0)
@@ -1807,6 +1916,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                 npcRespawnTimers[i] = 9999.0
                 npcMeltProgress[i] = 0
                 botLaserActiveTimers[i] = 0
+                botLaserChargeTimers[i] = 0
                 botLaserCooldownTimers[i] = 9999.0
                 botTeleportReactionTimers[i] = 0
             }
@@ -1821,6 +1931,22 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             results.pointee.bot2Start = .zero; results.pointee.bot2End = .zero
             results.pointee.bot3Start = .zero; results.pointee.bot3End = .zero
             results.pointee.bot4Start = .zero; results.pointee.bot4End = .zero
+        }
+        // 🚩 Punto de control: tras morir se reanuda desde la oleada guardada (1, 5, 9, 13), no desde la 1
+        npcStunTimers = [Float](repeating: 0, count: npcPositions.count)
+        dashTimeRemaining = 0
+        dashInvulnerableRemaining = 0
+        if !isAwaitingLightsPrepPhase && !isVersusMode && checkpointStartWave > 1 {
+            currentWave = checkpointStartWave - 1
+            isWaveIntermission = true
+            intermissionTimeRemaining = 4.0
+            botsSpawnedInCurrentWave = 0
+            for i in npcPositions.indices {
+                npcPositions[i] = SIMD3<Float>(0, -10, 0)
+                npcHealths[i] = 0
+                npcRespawnTimers[i] = 9999.0
+                botLaserCooldownTimers[i] = 9999.0
+            }
         }
         onNPCHealthsUpdate?(npcHealths)
     }
@@ -1840,8 +1966,18 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
         isCoverActive: Bool = false,
         shieldAngleOffset: CGVector = .zero,
         respawnRequestID: Int = 0,
-        diveRequestID: Int = 0
+        diveRequestID: Int = 0,
+        dashRequestID: Int = 0,
+        pulseRequestID: Int = 0
     ) {
+        if handledDashRequestID != dashRequestID {
+            handledDashRequestID = dashRequestID
+            dashQueued = true
+        }
+        if handledPulseRequestID != pulseRequestID {
+            handledPulseRequestID = pulseRequestID
+            triggerLightPulse()
+        }
         self.joystick = joystick
         if self.cameraMode != cameraMode {
             self.cameraMode = cameraMode
@@ -1851,6 +1987,8 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             }
         }
         self.rayBouncesEnabled = rayBouncesEnabled
+        if heldTool == .mirror && lastHeldToolForParry != .mirror { mirrorRaisedAt = elapsedTime }
+        lastHeldToolForParry = heldTool
         self.heldTool = heldTool
         self.lightStates = lightStates
         self.isSlowMotionActive = isSlowMotionActive
@@ -2345,6 +2483,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
     private var remotePlayerMeltProgress: Float = 0
 
     private func accumulateDamage(_ amount: Float) {
+        if dashInvulnerableRemaining > 0 { return } // 💨 Esquive: sin daño durante el deslizamiento
         pendingDamageAccumulator += amount
     }
 
@@ -2724,6 +2863,23 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             ) * dt * 0.22
         }
 
+        // 💨 Esquive rápido: impulso corto en la dirección del joystick (o hacia adelante) con invulnerabilidad
+        if dashQueued {
+            dashQueued = false
+            if !isClimbingLadder && !isSlidingOnToboggan && !isPlayerDead {
+                dashDirection = magnitude > 0.1 ? desiredDirection : cameraForward
+                dashTimeRemaining = 0.22
+                dashInvulnerableRemaining = 0.40
+                if isCoverActive { coverExitLatch = true; onCoverExitRequested?() }
+                audio.playSwimStrokeSound(intensity: 0.6)
+            }
+        }
+        if dashTimeRemaining > 0 {
+            dashTimeRemaining = max(0, dashTimeRemaining - dt)
+            horizontalVelocity = dashDirection * 11.0
+        }
+        if dashInvulnerableRemaining > 0 { dashInvulnerableRemaining = max(0, dashInvulnerableRemaining - rawDt) }
+
         var proposed = playerPosition
         proposed.x += horizontalVelocity.x * dt
         proposed.z += horizontalVelocity.y * dt
@@ -2787,11 +2943,20 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                 verticalVelocity = 5.2
                 horizontalVelocity = SIMD2<Float>(0.0, 5.8)
             } else if wasGrounded || playerPosition.y <= currentGroundHeight + 0.18 {
+                isPhotonFlying = false
                 verticalVelocity = 5.0
+            } else if photonFlightUnlocked || currentWave >= 14 {
+                // 🪽 Alas de Fotón: doble toque en Saltar en el aire activa/desactiva el vuelo libre en 3D
+                isPhotonFlying.toggle()
+                if isPhotonFlying {
+                    verticalVelocity = 3.8
+                    audio.playLaserIgnition()
+                }
             }
         }
 
         if isInWater && !willBeOnFloat {
+            isPhotonFlying = false
             let isSwimming = magnitude > 0.08
 
             if !isDeepInWater {
@@ -2825,6 +2990,21 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                     swimStrokeTimer = min(swimStrokeTimer, 0.12)
                 }
                 horizontalVelocity *= exp(-dt * 1.5)
+            }
+        } else if isPhotonFlying {
+            // 🪽 Vuelo Fotónico 3D: vuela suavemente hacia donde miras y planea con flotabilidad aérea
+            if magnitude > 0.08 {
+                let targetFlyVel = sin(firstPersonPitch) * movementSpeed * magnitude * 1.55
+                verticalVelocity += (targetFlyVel - verticalVelocity) * min(1.0, dt * 5.5)
+            } else {
+                verticalVelocity *= exp(-dt * 3.5)
+            }
+            if proposed.y > 8.5 {
+                proposed.y = 8.5
+                verticalVelocity = min(0, verticalVelocity)
+            }
+            if proposed.y <= currentGroundHeight + 0.05 && verticalVelocity < -0.5 {
+                isPhotonFlying = false
             }
         } else if isCoverActive && !coverExitLatch {
             verticalVelocity = 0
@@ -3133,9 +3313,17 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             }
         }
 
-        // ⚡ GESTIÓN DE BATERÍA DEL LÁSER (TEMPORAL)
+        // ⚡ GESTIÓN DE BATERÍA DEL LÁSER (SE RECARGA AUTOMÁTICAMENTE AUN SIN CAMBIAR DE HERRAMIENTA)
         if heldTool == .laser {
-            if laserBattery > 0.005 {
+            if laserRecharging {
+                laserActiveRemaining = 0.0
+                laserBattery = min(1.0, laserBattery + dt / 8.0)
+                if laserBattery >= 0.30 {
+                    laserRecharging = false
+                    laserPropagationDistance = 0.0
+                    audio.playLaserIgnition()
+                }
+            } else if laserBattery > 0.005 {
                 laserBattery = max(0.0, laserBattery - dt / 16.0)
                 laserActiveRemaining = 10.0
                 if isSlowMotionActive {
@@ -3143,13 +3331,19 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                 } else {
                     laserPropagationDistance = 100.0
                 }
+                if laserBattery <= 0.005 {
+                    laserBattery = 0.0
+                    laserActiveRemaining = 0.0
+                    laserRecharging = true
+                }
             } else {
                 laserBattery = 0.0
                 laserActiveRemaining = 0.0
+                laserRecharging = true
             }
 
-            // Daño a dummies de entrenamiento solo si la batería no está agotada
-            if laserBattery > 0.005 {
+            // Daño a dummies de entrenamiento solo si la batería no está agotada ni recargando
+            if !laserRecharging && laserBattery > 0.005 {
                 let origin = smoothedCameraTarget
                 let forward = lastCameraForward
                 for i in dummyPositions.indices where dummyAlive[i] {
@@ -3169,6 +3363,9 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
         } else {
             // Recarga gradual de la batería del láser cuando no está en uso
             laserBattery = min(1.0, laserBattery + dt / 10.0)
+            if laserBattery >= 0.30 {
+                laserRecharging = false
+            }
             laserActiveRemaining = 0.0
         }
         if hudSyncDue {
@@ -3180,7 +3377,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             if mirrorOverheated {
                 mirrorActiveRemaining = 0.0
                 // Enfriamiento tras sobrecalentamiento
-                mirrorHeat = max(0.0, mirrorHeat - dt / 3.5)
+                mirrorHeat = max(0.0, mirrorHeat - dt * mirrorCoolingMultiplier / 3.5)
                 if mirrorHeat <= 0.05 {
                     mirrorOverheated = false
                 }
@@ -3197,7 +3394,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             }
         } else {
             // Disipación térmica rápida al guardar o bajar el espejo
-            mirrorHeat = max(0.0, mirrorHeat - dt / 3.0)
+            mirrorHeat = max(0.0, mirrorHeat - dt * mirrorCoolingMultiplier / 3.0)
             if mirrorOverheated && mirrorHeat <= 0.05 {
                 mirrorOverheated = false
             }
@@ -3274,6 +3471,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                 currentBotLaserStarts[i] = .zero
                 currentBotLaserEnds[i] = .zero
                 botLaserActiveTimers[i] = 0
+                botLaserChargeTimers[i] = 0
                 botLaserPropagationDistances[i] = 0
             }
             let res = laserResultBuffer.contents().assumingMemoryBound(to: RTLaserResult.self)
@@ -3315,6 +3513,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
 
         // Cortar de inmediato cualquier láser activo y limpiar coordenadas para que no floten en el aire
         botLaserActiveTimers[index] = 0
+        botLaserChargeTimers[index] = 0
         botLaserPropagationDistances[index] = 0
         currentBotLaserStarts[index] = .zero
         currentBotLaserEnds[index] = .zero
@@ -3432,10 +3631,11 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
 
     // 🛸 Centinelas Aéreos / Drones Voladores con Láser (Aparecen solo a partir de la Oleada 5)
     private func isBotFlyingDrone(index: Int) -> Bool {
-        guard currentWave >= 5 else { return false }
-        if currentWave == 5 {
+        let start = droneStartWave
+        guard currentWave >= start else { return false }
+        if currentWave == start {
             return index == 0
-        } else if currentWave <= 7 {
+        } else if currentWave <= start + 2 {
             return index == 0 || index == 1
         } else {
             return index == 0 || index == 1 || index == 2
@@ -3496,7 +3696,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             }
             guard let slot = freeSlots.first else { continue }
             freeSlots.removeFirst()
-            let s4 = SIMD4<Float>(origin, 1.0), e4 = SIMD4<Float>(end, 1.0)
+            let s4 = SIMD4<Float>(origin, 2.0), e4 = SIMD4<Float>(end, 1.0) // w=2: marca de jugador remoto (verde)
             switch slot {
             case 0: results.pointee.bot0Start = s4; results.pointee.bot0End = e4
             case 1: results.pointee.bot1Start = s4; results.pointee.bot1End = e4
@@ -3516,6 +3716,23 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             }
         }
         remoteAgentsFiringLastFrame = firingNow
+    }
+
+    /// 💫 Pulso de Luz: onda que aturde 2 s a los enemigos a menos de 8 m y corta sus láseres.
+    private func triggerLightPulse() {
+        var stunned = 0
+        for i in npcPositions.indices where npcHealths[i] > 0 && npcRespawnTimers[i] <= 0 {
+            if simd_distance(npcPositions[i], playerPosition) < 8.0 {
+                npcStunTimers[i] = 2.0
+                botLaserActiveTimers[i] = 0
+                botLaserChargeTimers[i] = 0
+                botLaserCooldownTimers[i] = 1.2
+                stunned += 1
+            }
+        }
+        audio.playSubterraneanPortalPlungeSound()
+        pendingWaterImpulse = SIMD4<Float>(playerPosition.x, playerPosition.z, -1.2, 1)
+        onLightPulseStunned?(stunned)
     }
 
     private func updateNPCSimulation(dt: Float, rawDt: Float) {
@@ -3665,6 +3882,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                 currentBotLaserStarts[i] = .zero
                 currentBotLaserEnds[i] = .zero
                 botLaserActiveTimers[i] = 0
+                botLaserChargeTimers[i] = 0
                 botLaserPropagationDistances[i] = 0
                 npcPositions[i] = SIMD3<Float>(0, -10, 0)
             }
@@ -3713,6 +3931,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                 currentBotLaserStarts[i] = .zero
                 currentBotLaserEnds[i] = .zero
                 botLaserActiveTimers[i] = 0
+                botLaserChargeTimers[i] = 0
                 botLaserPropagationDistances[i] = 0
             }
             results.pointee.bot0Start = .zero; results.pointee.bot0End = .zero
@@ -3726,7 +3945,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                 isWaveIntermission = false
                 currentWave += 1
                 botsKilledInCurrentWave = 0
-                totalBotsInWave = (currentWave == 1) ? 2 : ((currentWave == 2) ? 3 : ((currentWave == 3) ? 4 : (5 + (currentWave - 4) * 2)))
+                totalBotsInWave = botsForWave(currentWave)
                 botsSpawnedInCurrentWave = min(totalBotsInWave, npcPositions.count)
                 audio.playLaserIgnition()
                 if isRecoveringInChamber {
@@ -3736,11 +3955,12 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                 }
                 for i in npcPositions.indices {
                     if i < botsSpawnedInCurrentWave {
-                        npcPositions[i] = npcSpawnPositions[i % npcSpawnPositions.count]
-                        npcHealths[i] = npcMaxHealths[i]
+                        npcPositions[i] = activeSpawnPosition(for: i)
+                        npcHealths[i] = scaledBotMaxHealth(for: i)
                         npcMeltProgress[i] = 0
                         npcRespawnTimers[i] = 0.5 + Float(i) * 0.4
                         botLaserActiveTimers[i] = 0
+                        botLaserChargeTimers[i] = 0
                         botLaserCooldownTimers[i] = 3.0 + Float(i) * 1.2
                         botTeleportReactionTimers[i] = 0
                         botAimTargets[i] = npcPositions[i] + SIMD3<Float>(0, 1.1, 0)
@@ -3750,6 +3970,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                         npcRespawnTimers[i] = 9999.0
                         npcMeltProgress[i] = 0
                         botLaserActiveTimers[i] = 0
+                        botLaserChargeTimers[i] = 0
                         botLaserCooldownTimers[i] = 9999.0
                         botTeleportReactionTimers[i] = 0
                     }
@@ -3773,6 +3994,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             for idx in npcPositions.indices {
                 botTeleportReactionTimers[idx] = 0.85
                 botLaserActiveTimers[idx] = 0
+                botLaserChargeTimers[idx] = 0
                 botLaserCooldownTimers[idx] = max(botLaserCooldownTimers[idx], 1.2)
             }
         }
@@ -3799,23 +4021,34 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             default: break
             }
 
+            // 💫 Aturdido por el Pulso de Luz: no se mueve ni dispara
+            if npcStunTimers[index] > 0 && npcHealths[index] > 0 && npcRespawnTimers[index] <= 0 {
+                npcStunTimers[index] = max(0, npcStunTimers[index] - dt)
+                currentBotLaserStarts[index] = .zero
+                currentBotLaserEnds[index] = .zero
+                continue
+            }
+
             if npcRespawnTimers[index] > 0 || npcHealths[index] <= 0 {
                 if npcRespawnTimers[index] > 0 {
                     npcRespawnTimers[index] = max(0, npcRespawnTimers[index] - dt)
                     npcPositions[index].y = -10
                     if npcRespawnTimers[index] == 0 {
-                        npcPositions[index] = npcSpawnPositions[index]
-                        npcHealths[index] = npcMaxHealths[index]
+                        let spawnPos = activeSpawnPosition(for: index)
+                        npcPositions[index] = spawnPos
+                        npcHealths[index] = scaledBotMaxHealth(for: index)
                         npcMeltProgress[index] = 0
-                        botAimTargets[index] = npcSpawnPositions[index] + SIMD3<Float>(0, 1.1, 0)
+                        botAimTargets[index] = spawnPos + SIMD3<Float>(0, 1.1, 0)
                         botLaserCooldownTimers[index] = 2.0 + Float(index) * 1.2
                         botLaserActiveTimers[index] = 0
+                        botLaserChargeTimers[index] = 0
                         botTeleportReactionTimers[index] = 0
                     }
                 }
                 currentBotLaserStarts[index] = .zero
                 currentBotLaserEnds[index] = .zero
                 botLaserActiveTimers[index] = 0
+                botLaserChargeTimers[index] = 0
                 botLaserPropagationDistances[index] = 0
                 continue
             }
@@ -3831,6 +4064,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                 currentBotLaserStarts[index] = .zero
                 currentBotLaserEnds[index] = .zero
                 botLaserActiveTimers[index] = 0
+                botLaserChargeTimers[index] = 0
                 continue
             }
 
@@ -3876,12 +4110,22 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             } else {
                 speed = min(3.8, 1.4 + Float(currentWave) * 0.25 + Float(index == 0 ? 0.35 : 0.10))
             }
-            let botCooldown: Float = max(2.2, 5.5 - Float(currentWave) * 0.50)
-            let aimSpeedScale: Float = min(10.0, 3.5 + Float(currentWave) * 0.75)
+            let botCooldown: Float = botCooldownSeconds(currentWave)
+            let aimSpeedScale: Float = botAimSpeed(currentWave)
 
             // 🎖️ Rol Táctico Dinámico de Escuadra: Determinado por cercanía relativa entre los bots vivos
             let dynamicRoleIndex = sortedAliveByDistance.firstIndex(of: index) ?? 0
             let isColossalGolem = (index == 4 && currentWave >= 3)
+            let isFinalBossWave = (currentWave == 15 && index == 4)
+            let bossHpRatio: Float = isFinalBossWave ? (npcHealths[index] / max(1.0, scaledBotMaxHealth(for: index))) : 1.0
+            let bossPhase: Int = !isFinalBossWave ? 0 : (bossHpRatio > 0.65 ? 1 : (bossHpRatio > 0.30 ? 2 : 3))
+            if isFinalBossWave && bossPhase != lastReportedBossPhase {
+                lastReportedBossPhase = bossPhase
+                audio.playLaserIgnition()
+                onBossPhaseChanged?(bossPhase)
+            }
+            let bossSpeedBoost: Float = (bossPhase == 2) ? 1.38 : ((bossPhase == 3) ? 1.50 : 1.0)
+            let isBossAscended = (bossPhase == 3)
 
             // Distancias óptimas según rol táctico dinámico:
             // Rol 0 (Asaltante de Punta): Presión directa a 6.2m
@@ -3910,12 +4154,29 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                 } else {
                     tacticalDesiredDir = flyTangent
                 }
-            } else if botInRainbow != playerInRainbow && abs(npcPositions[index].x) > 3.6 {
-                // 🌈 Si el jugador cruzó al otro salón (Piscina <-> Salón Arcoíris), el bot se dirige primero al Gran Pórtico (X = 0, Z = 17.8)
-                let portalTarget = SIMD2<Float>(0.0, playerInRainbow ? 20.5 : 15.0)
+            } else if botInRainbow != playerInRainbow && isRainbowGateUnlocked {
+                // 🌈 Si el jugador cruzó al otro salón (Piscina <-> Salón Arcoíris), el bot cruza activamente el Gran Pórtico (X = 0, Z = 17.8)
+                let portalTarget: SIMD2<Float>
+                if abs(npcPositions[index].x) > 3.2 {
+                    portalTarget = SIMD2<Float>(0.0, botInRainbow ? 19.6 : 16.0)
+                } else {
+                    portalTarget = SIMD2<Float>(0.0, playerInRainbow ? 21.8 : 13.8)
+                }
                 let toPortal = portalTarget - SIMD2<Float>(npcPositions[index].x, npcPositions[index].z)
                 let pLen = simd_length(toPortal)
                 tacticalDesiredDir = pLen > 0.01 ? (toPortal / pLen) : rawDirection
+            } else if targetPos.y < -4.75 && npcPositions[index].y > -4.75 {
+                // 🌊 Si el jugador bajó al mundo submarino, el bot se dirige al pozo de la piscina o la fuente para perseguirlo
+                let shaftTarget = botInRainbow ? SIMD2<Float>(0.0, 64.0) : SIMD2<Float>(-1.5, -1.5)
+                let toShaft = shaftTarget - SIMD2<Float>(npcPositions[index].x, npcPositions[index].z)
+                let sLen = simd_length(toShaft)
+                tacticalDesiredDir = sLen > 0.01 ? (toShaft / sLen) : rawDirection
+            } else if targetPos.y >= -0.3 && npcPositions[index].y < -4.75 {
+                // ⬆️ Si el jugador volvió a la superficie, el bot busca el conducto más cercano para subir
+                let shaftTarget = botInRainbow ? SIMD2<Float>(0.0, 64.0) : SIMD2<Float>(-1.5, -1.5)
+                let toShaft = shaftTarget - SIMD2<Float>(npcPositions[index].x, npcPositions[index].z)
+                let sLen = simd_length(toShaft)
+                tacticalDesiredDir = sLen > 0.01 ? (toShaft / sLen) : rawDirection
             } else if distance < minSafeDist {
                 // 🛡️ Si el jugador se acerca demasiado, retrocede en diagonal buscando línea de tiro
                 tacticalDesiredDir = simd_normalize(-rawDirection * 0.75 + lateralTangent * 0.65)
@@ -4047,15 +4308,16 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             }
 
             // Cuando el bot está disparando activamente, planta los pies para apuntar con precisión
-            let stepFactor: Float = (botLaserActiveTimers[index] > 0 && distance >= minSafeDist) ? 0.22 : 1.0
+            let stepFactor: Float = ((botLaserActiveTimers[index] > 0 && distance >= minSafeDist) ? 0.22 : 1.0) * bossSpeedBoost
             var proposedX = npcPositions[index].x + (moveDirection.x * speed * stepFactor + npcPushVelocities[index].x) * dt
             var proposedZ = npcPositions[index].z + (moveDirection.y * speed * stepFactor + npcPushVelocities[index].y) * dt
             npcPushVelocities[index] *= exp(-dt * 7.5)
 
-            // Solid Pool Coping Wall Colliders for NPCs
+            // Solid Pool Coping Wall Colliders for NPCs (solo bloquea si el jugador está fuera del agua; si el jugador está en la piscina/submarino, los bots entran a perseguirlo)
+            let playerInWaterOrSub = targetPos.y < -0.25 || isInsidePoolXZ(targetPos)
             let isInsidePool = proposedX >= -5.60 && proposedX <= 2.60 && proposedZ >= -4.45 && proposedZ <= 1.45
             let wasInsidePool = npcPositions[index].x >= -5.60 && npcPositions[index].x <= 2.60 && npcPositions[index].z >= -4.45 && npcPositions[index].z <= 1.45
-            if !wasInsidePool && isInsidePool && npcPositions[index].y < 0.2 {
+            if !playerInWaterOrSub && !wasInsidePool && isInsidePool && npcPositions[index].y < 0.2 {
                 proposedX = npcPositions[index].x
                 proposedZ = npcPositions[index].z
                 npcPushVelocities[index] *= -0.35
@@ -4087,15 +4349,27 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                 }
             }
 
-            // 🛸 Vuelo aéreo dinámico (3.5m a 4.8m sobre el suelo) o contacto con suelo
-            if isFlying {
-                let hoverBase: Float = (index == 0) ? 3.8 : ((index == 1) ? 4.3 : 3.5)
-                let targetHoverY: Float = hoverBase + sin(elapsedTime * 2.5 + Float(index) * 1.8) * 0.45
+            // 🛸 Vuelo aéreo dinámico (3.5m a 4.8m sobre el suelo), Ascensión del Boss Fase 3, o contacto con suelo
+            if isFlying || isBossAscended {
+                let hoverBase: Float = isBossAscended ? 4.0 : ((index == 0) ? 3.8 : ((index == 1) ? 4.3 : 3.5))
+                let targetHoverY: Float = hoverBase + sin(elapsedTime * 2.6 + Float(index) * 1.8) * 0.50
                 npcPositions[index].y += (targetHoverY - npcPositions[index].y) * min(1.0, dt * 3.5)
             } else {
                 let inPool = isInsidePoolXZ(npcPositions[index]) && npcPositions[index].y <= 0.35
+                let inRainbowShaft = abs(npcPositions[index].x) <= 2.4 && abs(npcPositions[index].z - 64.0) <= 2.4
                 let isSub = npcPositions[index].y <= -4.75
-                let groundY = isSub ? -11.0 : groundHeight(at: npcPositions[index], insidePool: inPool)
+                let groundY: Float
+                if enteredEasterEggViaToboggan && (inPool || inRainbowShaft) && targetPos.y < -4.75 {
+                    groundY = max(-11.0, targetPos.y)
+                } else if enteredEasterEggViaToboggan && (inPool || inRainbowShaft) && isSub && targetPos.y >= -0.3 {
+                    groundY = 0.0
+                } else if isSub {
+                    groundY = max(-11.0, min(-5.2, targetPos.y))
+                } else if inPool && targetPos.y < -0.25 {
+                    groundY = max(-3.8, min(0.0, targetPos.y))
+                } else {
+                    groundY = groundHeight(at: npcPositions[index], insidePool: inPool)
+                }
                 npcPositions[index].y += (groundY - npcPositions[index].y) * min(1.0, dt * 8.0)
             }
 
@@ -4144,9 +4418,9 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             // 🎯 Director Dinámico de Fuego de Escuadra:
             // Asegura que SIEMPRE haya al menos un bot atacando activamente mientras haya bots vivos
             let activeShootersCount = npcPositions.indices.filter {
-                $0 != index && npcHealths[$0] > 0 && npcRespawnTimers[$0] <= 0 && botLaserActiveTimers[$0] > 0
+                $0 != index && npcHealths[$0] > 0 && npcRespawnTimers[$0] <= 0 && (botLaserActiveTimers[$0] > 0 || botLaserChargeTimers[$0] > 0)
             }.count
-            let maxConcurrentShooters = (currentWave >= 4 && totalAliveBots >= 3) ? 2 : 1
+            let maxConcurrentShooters = maxShooters(wave: currentWave, alive: totalAliveBots)
 
             // 🔥 ALTERNANCIA DINÁMICA: Si ningún bot está disparando actualmente en la sala,
             // el asaltante de punta (Rol 0) o el atajador (Rol 1 si son 2) toma el token de ataque de inmediato
@@ -4164,36 +4438,37 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
 
             if !isTargetAlive {
                 botLaserActiveTimers[index] = 0
+                botLaserChargeTimers[index] = 0
                 botLaserCooldownTimers[index] = 1.0
             } else if botInRainbow != playerInRainbow {
                 // 🚫 El bot y el jugador están en salones separados por el muro y el espejo mágico (Z = 17.8).
                 // Cortar cualquier disparo activo y esperar a cruzar el portal.
                 botLaserActiveTimers[index] = 0
-                botLaserCooldownTimers[index] = max(0.6, botLaserCooldownTimers[index])
+                botLaserChargeTimers[index] = 0
+                botLaserCooldownTimers[index] = min(1.2, max(0.4, botLaserCooldownTimers[index]))
                 currentBotLaserStarts[index] = .zero
                 currentBotLaserEnds[index] = .zero
-            } else if botLaserCooldownTimers[index] > 0 {
-                let cooldownRate: Float = (targetIsUsingMirror && distance < 22.0) ? 3.2 : 1.0
-                botLaserCooldownTimers[index] = max(0, botLaserCooldownTimers[index] - dt * cooldownRate)
-                let maxEngageDist: Float = (botInRainbow || playerInRainbow) ? 38.0 : 28.0
-                if botLaserCooldownTimers[index] == 0 && distance < maxEngageDist && distance >= 1.2 && botTeleportReactionTimers[index] <= 0 {
-                    // Verificar línea de visión libre antes de iniciar disparo
-                    let los = findRayObstacleHit(from: botHandOrigin, to: targetCenter)
-                    if !los.hit || los.hitDistance >= (distance - 0.45) {
-                        if activeShootersCount < maxConcurrentShooters {
-                            botLaserActiveTimers[index] = targetIsUsingMirror ? 2.6 : 1.9
-                            botLaserPropagationDistances[index] = 0
-                            botLaserOrigins[index] = botHandOrigin
-                            audio.playBotLaserFire(at: botHandOrigin) // 🎧 Se oye desde la mano del enemigo
-                            botLaserDistancesToPlayer[index] = simd_distance(botLaserOrigins[index], currentAimTarget)
-                        } else {
-                            // Espera su turno de disparo mientras ataja / flanquea tácticamente
-                            botLaserCooldownTimers[index] = 0.45 + Float(dynamicRoleIndex) * 0.20
-                        }
-                    } else {
-                        // Obstruido por cobertura
-                        botLaserCooldownTimers[index] = 0.35
-                    }
+            } else if botLaserChargeTimers[index] > 0 {
+                // ⚠️ Cargando: destello corto en la mano apuntando al objetivo (no hace daño todavía)
+                botLaserChargeTimers[index] = max(0, botLaserChargeTimers[index] - dt)
+                let glintLen: Float = 0.35 + 0.25 * sin(Float(elapsedTime) * 40)
+                let s4 = SIMD4<Float>(botHandOrigin, 1.0), e4 = SIMD4<Float>(botHandOrigin + bDir * glintLen, 1.0)
+                switch index {
+                case 0: results.pointee.bot0Start = s4; results.pointee.bot0End = e4
+                case 1: results.pointee.bot1Start = s4; results.pointee.bot1End = e4
+                case 2: results.pointee.bot2Start = s4; results.pointee.bot2End = e4
+                case 3: results.pointee.bot3Start = s4; results.pointee.bot3End = e4
+                case 4: results.pointee.bot4Start = s4; results.pointee.bot4End = e4
+                default: break
+                }
+                currentBotLaserStarts[index] = botHandOrigin
+                currentBotLaserEnds[index] = botHandOrigin + bDir * glintLen
+                if botLaserChargeTimers[index] == 0 {
+                    botLaserActiveTimers[index] = targetIsUsingMirror ? 2.6 : 1.9
+                    botLaserPropagationDistances[index] = 0
+                    botLaserOrigins[index] = botHandOrigin
+                    audio.playBotLaserFire(at: botHandOrigin) // 🎧 Se oye desde la mano del enemigo
+                    botLaserDistancesToPlayer[index] = simd_distance(botLaserOrigins[index], currentAimTarget)
                 }
             } else if botLaserActiveTimers[index] > 0 && botTeleportReactionTimers[index] <= 0 {
                 botLaserActiveTimers[index] = max(0, botLaserActiveTimers[index] - dt)
@@ -4268,13 +4543,20 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                                     if mirrorReflectHitCooldowns[targetIdx] <= 0 {
                                         mirrorReflectHitCooldowns[targetIdx] = 0.18
                                         // Sobrecarga del núcleo de singularidad del Fotófago al reflejar su propio láser con el espejo
-                                        let damage: Float = (targetIdx >= 2) ? 85.0 : 55.0
+                                        var damage: Float = (targetIdx >= 2) ? 85.0 : 55.0
+                                        // 🛡️✨ Bloqueo perfecto: escudo subido justo a tiempo (≤ 0.45 s antes) → doble daño reflejado
+                                        if perfectParryUnlocked && elapsedTime - mirrorRaisedAt < 0.45 {
+                                            damage *= 2
+                                            mirrorRaisedAt = -10 // solo cuenta una vez por subida
+                                            onPerfectParry?()
+                                        }
                                         npcHealths[targetIdx] = max(0, npcHealths[targetIdx] - damage)
                                         audio.playLaserReflectionSound(at: botCenter) // 🎧 Rebote impacta al enemigo
                                         onNPCHealthsUpdate?(npcHealths)
 
                                         if npcHealths[targetIdx] <= 0 {
                                             botLaserActiveTimers[index] = 0
+                                            botLaserChargeTimers[index] = 0
                                             botLaserCooldownTimers[index] = botCooldown
                                             audio.playEnemyHitSound(at: botCenter)
                                             addInternalScore(500)
@@ -4297,11 +4579,11 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                         let aimRay = simd_normalize(botAimTargets[index] - botHandOrigin)
                         let targetRay = simd_normalize(targetCenter - botHandOrigin)
                         let aimAlignment = simd_dot(aimRay, targetRay)
-                        let botDamagePerSec: Float = 14.0 + min(16.0, Float(currentWave - 1) * 3.5)
+                        let botDamagePerSec: Float = botDamagePerSecond(currentWave)
                         if aimAlignment > 0.94 && distance < 24.0 {
                             if isTargetingRemote {
                                 if !remotePlayerIsRecovering {
-                                    remoteDamageAccumulator += botDamagePerSec * rawDt
+                                    remoteDamageAccumulator += botDamagePerSec * dt
                                 }
                             } else {
                                 if !isRecoveringInChamber {
@@ -4310,7 +4592,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                                         botImpactAudioCooldowns[index] = 0.45
                                         audio.playLaserPlayerHitSound(from: npcPositions[index]) // 🎧 Del lado del atacante
                                     }
-                                    accumulateDamage(botDamagePerSec * rawDt)
+                                    accumulateDamage(botDamagePerSec * dt) // ⏳ dt escala con Slow-Mo: menos daño por segundo real
                                 }
                             }
                         }
@@ -4329,7 +4611,8 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                 currentBotLaserEnds[index] = SIMD3<Float>(endVec.x, endVec.y, endVec.z)
 
                 if botLaserActiveTimers[index] == 0 {
-                    botLaserCooldownTimers[index] = 3.5 + Float(index) * 0.8
+                    let bossCooldownCap: Float = (bossPhase == 3) ? 0.85 : ((bossPhase == 2) ? 1.25 : 99.0)
+                    botLaserCooldownTimers[index] = min(bossCooldownCap, botCooldown + Float(index) * 0.45)
                     botLaserPropagationDistances[index] = 0
                     currentBotLaserStarts[index] = .zero
                     currentBotLaserEnds[index] = .zero
@@ -4343,6 +4626,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                     }
                 }
             } else {
+                // Enfriamiento y verificación de línea de visión para iniciar el siguiente disparo
                 currentBotLaserStarts[index] = .zero
                 currentBotLaserEnds[index] = .zero
                 switch index {
@@ -4352,6 +4636,29 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                 case 3: results.pointee.bot3Start = .zero; results.pointee.bot3End = .zero
                 case 4: results.pointee.bot4Start = .zero; results.pointee.bot4End = .zero
                 default: break
+                }
+
+                let cooldownRate: Float = (targetIsUsingMirror && distance < 22.0) ? 3.2 : 1.0
+                if botLaserCooldownTimers[index] > 0 {
+                    botLaserCooldownTimers[index] = max(0, botLaserCooldownTimers[index] - dt * cooldownRate)
+                }
+                let maxEngageDist: Float = (botInRainbow || playerInRainbow) ? 38.0 : 28.0
+                if botLaserCooldownTimers[index] <= 0 && distance < maxEngageDist && distance >= 1.2 && botTeleportReactionTimers[index] <= 0 {
+                    let los = findRayObstacleHit(from: botHandOrigin, to: targetCenter)
+                    if !los.hit || los.hitDistance >= (distance - 0.45) {
+                        if activeShootersCount < maxConcurrentShooters {
+                            // ⚠️ Primero carga (aviso visible y audible); el daño empieza al terminar la carga
+                            botLaserChargeTimers[index] = botChargeSeconds
+                            botLaserCooldownTimers[index] = 0
+                            audio.playBotLaserCharge(at: botHandOrigin)
+                        } else {
+                            // Espera su turno de disparo mientras ataja / flanquea tácticamente
+                            botLaserCooldownTimers[index] = 0.45 + Float(dynamicRoleIndex) * 0.20
+                        }
+                    } else {
+                        // Obstruido por cobertura
+                        botLaserCooldownTimers[index] = 0.35
+                    }
                 }
             }
         }
@@ -4462,7 +4769,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             }
         }
 
-        guard !isPlayerDead, !isGamePaused, heldTool == .laser, laserActiveRemaining > 0, laserBattery > 0.005 else { return }
+        guard !isPlayerDead, !isGamePaused, heldTool == .laser, !laserRecharging, laserActiveRemaining > 0, laserBattery > 0.005 else { return }
 
         let origin: SIMD3<Float>
         let direction: SIMD3<Float>
@@ -4515,7 +4822,29 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
         if let closestIndex, playerLaserHitCooldowns[closestIndex] <= 0 {
             playerLaserHitCooldowns[closestIndex] = 0.20
             // El Fotófago absorbe parte de los fotones directos (armadura Vantablack), requiriendo más impactos o usar el espejo
-            let damage: Float = (closestIndex >= 3) ? 26.0 : 35.0
+            let damage: Float = ((closestIndex >= 3) ? 26.0 : 35.0) * laserDamageMultiplier
+            // 🔆 Rayo perforante (técnica desbloqueada): el láser sigue y daña al siguiente enemigo en la línea (60%)
+            if piercingLaserUnlocked && isAuthorityForNPCs {
+                var secondIdx: Int?
+                var secondDist: Float = 40
+                for j in npcPositions.indices where j != closestIndex && npcRespawnTimers[j] <= 0 && npcHealths[j] > 0 && playerLaserHitCooldowns[j] <= 0 {
+                    let sc: Float = (j == 4 && currentWave >= 3) ? 1.65 : npcBaseScales[j]
+                    let c = npcPositions[j] + SIMD3<Float>(0, 0.88 * sc, 0)
+                    let along = simd_dot(c - origin, direction)
+                    guard along > closestDistance, along < secondDist else { continue }
+                    guard simd_distance(c, origin + direction * along) < 1.42 * sc else { continue }
+                    secondIdx = j; secondDist = along
+                }
+                if let j = secondIdx {
+                    playerLaserHitCooldowns[j] = 0.20
+                    npcHealths[j] = max(0, npcHealths[j] - damage * 0.6)
+                    audio.playEnemyHitSound(at: npcPositions[j] + SIMD3<Float>(0, 0.9, 0))
+                    if npcHealths[j] <= 0 {
+                        addInternalScore(250)
+                        handleNPCElimination(index: j)
+                    }
+                }
+            }
             if isAuthorityForNPCs {
                 npcHealths[closestIndex] = max(0, npcHealths[closestIndex] - damage)
                 onNPCHealthsUpdate?(npcHealths)
@@ -6022,7 +6351,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
 
         let renderTool: GameHeldTool
         switch heldTool {
-        case .laser: renderTool = (laserBattery > 0.005) ? .laser : .none
+        case .laser: renderTool = (!laserRecharging && laserBattery > 0.005) ? .laser : .none
         case .mirror: renderTool = (!mirrorOverheated) ? .mirror : .none
         default: renderTool = heldTool
         }
@@ -6110,6 +6439,17 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
         uniforms.prevCameraRight = SIMD4<Float>(lastCameraRight, 0)
         uniforms.prevCameraUp = SIMD4<Float>(lastCameraUp, 0)
         uniforms.prevCameraForward = SIMD4<Float>(lastCameraForward, 0)
+        // 🔦 Primer jugador remoto con la linterna encendida (desde su mano, levemente hacia abajo)
+        if let flasher = remoteAgents.first(where: { $0.heldToolRaw == GameHeldTool.flashlight.rawValue && !$0.isRecovering }) {
+            let pos = smoothedRemoteAgents[flasher.peerID] ?? flasher.position
+            let yaw = smoothedRemoteYaws[flasher.peerID] ?? flasher.yaw
+            let fwd = SIMD3<Float>(sin(yaw), 0, cos(yaw))
+            let rightV = SIMD3<Float>(cos(yaw), 0, -sin(yaw))
+            let origin = pos + SIMD3<Float>(0, 1.15, 0) + rightV * 0.28 + fwd * 0.45
+            let dir = simd_normalize(fwd + SIMD3<Float>(0, -0.12, 0))
+            uniforms.remoteFlashOrigin = SIMD4<Float>(origin, 1)
+            uniforms.remoteFlashDirection = SIMD4<Float>(dir, 0)
+        }
         // Saltos de cámara (warp, respawn) invalidan el historial temporal
         if simd_distance(cameraPosition, lastCameraPosition) > 2.5 {
             temporalNeedsReset = true
@@ -6662,12 +7002,26 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
         // One-Way Visor Backing (-Z facing player in 1st person): See-through cyan tinted glass visor
         let oneWayVisorBack = RTMaterial(color: SIMD3<Float>(0.05, 0.45, 0.65), roughness: 0.05, emission: SIMD3<Float>(0.02, 0.15, 0.25), reflectivity: 0.08, kind: 0.0)
 
-        // Compact tactical shield size: 0.48m wide x 0.58m tall
-        // Outward (+Z): 100% Reflective Mirror Glass (Centrado en origen para rotar sobre su propio eje)
-        builder.addBox(center: SIMD3<Float>(0, 0, 0.012), size: SIMD3<Float>(0.52, 0.62, 0.015), material: mirrorFrame)
-        builder.addBox(center: SIMD3<Float>(0, 0, 0.018), size: SIMD3<Float>(0.46, 0.56, 0.010), material: mirrorGlassFront)
-        // Inward (-Z facing player in 1st person): One-way see-through cyan glass visor
-        builder.addBox(center: SIMD3<Float>(0, 0, -0.012), size: SIMD3<Float>(0.46, 0.56, 0.010), material: oneWayVisorBack)
+        // 🛡️ Escudo redondo (Ø 58 cm): espejo frontal (+Z), visor cian trasero (-Z) y aro de neón cian.
+        // Centrado en el origen para rotar sobre su propio eje. Mismo aspecto para ti y para los demás jugadores.
+        let segments = 40
+        let glassR: Float = 0.27, rimR: Float = 0.29
+        let zFront: Float = 0.020, zBack: Float = -0.014
+        func ring(_ i: Int, _ r: Float, _ z: Float) -> SIMD3<Float> {
+            let a = 2 * Float.pi * Float(i % segments) / Float(segments)
+            return SIMD3<Float>(cos(a) * r, sin(a) * r, z)
+        }
+        for i in 0..<segments {
+            // Espejo frontal (normal +Z)
+            builder.addTriangle(SIMD3<Float>(0, 0, zFront), ring(i, glassR, zFront), ring(i + 1, glassR, zFront), material: mirrorGlassFront)
+            // Visor trasero (normal -Z)
+            builder.addTriangle(SIMD3<Float>(0, 0, zBack), ring(i + 1, glassR, zBack), ring(i, glassR, zBack), material: oneWayVisorBack)
+            // Aro frontal y trasero (anillo plano entre el vidrio y el borde)
+            builder.addQuad(ring(i, glassR, zFront + 0.002), ring(i, rimR, zFront + 0.002), ring(i + 1, rimR, zFront + 0.002), ring(i + 1, glassR, zFront + 0.002), material: mirrorFrame)
+            builder.addQuad(ring(i, glassR, zBack - 0.002), ring(i + 1, glassR, zBack - 0.002), ring(i + 1, rimR, zBack - 0.002), ring(i, rimR, zBack - 0.002), material: mirrorFrame)
+            // Canto exterior del aro (cilindro)
+            builder.addQuad(ring(i, rimR, zBack - 0.002), ring(i + 1, rimR, zBack - 0.002), ring(i + 1, rimR, zFront + 0.002), ring(i, rimR, zFront + 0.002), material: mirrorFrame)
+        }
         return builder
     }
 
@@ -7073,6 +7427,23 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
         // Gran Cristal Cósmico Flotante sobre el Altar Supremo
         builder.addSphere(center: SIMD3<Float>(0.0, -9.4, 56.0), radii: SIMD3<Float>(repeating: 0.65), material: prismCrystalMat, segments: 12, rings: 8)
         builder.addSphere(center: SIMD3<Float>(0.0, -9.4, 56.0), radii: SIMD3<Float>(repeating: 0.85), material: bioCrystal, segments: 8, rings: 5)
+
+        // ☀️ Cofres de superficie de la Crónica de Lumi (ids 6–9)
+        let surfaceChests: [SIMD3<Float>] = [
+            SIMD3<Float>(14.0, 0.0, 14.0), SIMD3<Float>(-14.0, 0.0, -14.0),
+            SIMD3<Float>(-8.5, 0.0, 24.0), SIMD3<Float>(0.0, 3.50, 45.0)
+        ]
+        for (i, c) in surfaceChests.enumerated() {
+            builder.addBox(center: c + SIMD3<Float>(0, -0.08, 0), size: SIMD3<Float>(1.9, 0.16, 1.5), material: chestGold)
+            builder.addDetailedTreasureChest(
+                center: c + SIMD3<Float>(0, 0.02, 0),
+                woodMaterial: chestWood,
+                goldMaterial: chestGold,
+                gemMaterial: i == 3 ? prismCrystalMat : chestGem,
+                jewelMaterial: chestJewels
+            )
+            builder.addSphere(center: c + SIMD3<Float>(0, 1.25, 0), radii: SIMD3<Float>(repeating: 0.26), material: chestGem, segments: 8, rings: 5)
+        }
 
         // 🌀 8. Géiser Hidroeléctrico Ascendente / Elevador de Burbujas hacia la Superficie (Z = 64.0)
         builder.addBox(center: SIMD3<Float>(0.0, -11.45, 64.0), size: SIMD3<Float>(4.2, 0.30, 4.2), material: generatorMetal)
