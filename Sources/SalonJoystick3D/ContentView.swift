@@ -1,6 +1,5 @@
 import SwiftUI
 import AVFoundation
-import AVKit
 import Metal
 import StoreKit
 import Combine
@@ -478,7 +477,7 @@ struct ContentView: View {
 
                 if model.gameState == .mainMenu {
                     MainMenuView(model: model)
-                } else {
+                } else if !model.showsCampaignVictoryModal {
 
             // GTA-Style Aim Crosshair Overlay (Estética Neón Cyan & Pink)
             if model.heldTool == .laser && model.laserBattery > 0.01 {
@@ -2270,13 +2269,15 @@ final class GameModel: ObservableObject {
     @Published var chestRewardBannerText: String? = nil
     @Published var storyBeatTitle: String? = nil
     @Published var storyBeatText: String? = nil
+    @Published var isPlayingLiveEpilogue: Bool = false
+    @Published var liveEpilogueTime: Float = 0
     private var shownStoryMilestones: Set<String> = []
     private var storyBeatDismissToken = 0
     @Published var active3DChestID: Int? = nil
     @Published var active3DChestRemaining: Int = 0
     @Published var active3DChestTimer: Float = 0
 
-    func showStoryBeat(id: String? = nil, title: String, text: String, duration: Double = 6.5) {
+    func showStoryBeat(id: String? = nil, title: String, text: String, duration: Double = 6.5, clipName: String? = nil) {
         if let id {
             guard !shownStoryMilestones.contains(id) else { return }
             shownStoryMilestones.insert(id)
@@ -2289,7 +2290,7 @@ final class GameModel: ObservableObject {
         }
         if footstepsEnabled {
             let isUmbraVoice = text.contains("Umbra") || text.contains("«") || title.contains("FASE") || title.contains("JEFE")
-            StoryVoiceNarrator.shared.speak(text, languageCode: effectiveLanguageCode, isBoss: isUmbraVoice)
+            StoryVoiceNarrator.shared.speak(text, languageCode: effectiveLanguageCode, isBoss: isUmbraVoice, clipName: clipName)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
             guard let self, self.storyBeatDismissToken == token else { return }
@@ -2720,7 +2721,8 @@ final class GameModel: ObservableObject {
                     id: "wave_1_awakening",
                     title: "CAPÍTULO I · LA VOZ EN LA SOMBRA",
                     text: "«¿De verdad crees que esas lámparas bastan, Lumi? Yo también fui un guardián de luz… hasta que el Apagón me mostró la verdad.» — Umbra",
-                    duration: 7.0
+                    duration: 7.0,
+                    clipName: "umbra_wave1"
                 )
             case 3:
                 showStoryBeat(
@@ -2734,14 +2736,16 @@ final class GameModel: ObservableObject {
                     id: "wave_5_drones",
                     title: "CAPÍTULO III · SOMBRAS EN EL CIELO",
                     text: "«Drones Centinela, desciendan. Veamos si la pequeña chispa sabe mirar hacia arriba.» — Umbra",
-                    duration: 6.5
+                    duration: 6.5,
+                    clipName: "umbra_wave5"
                 )
             case 10:
                 showStoryBeat(
                     id: "wave_10_abyss",
                     title: "CAPÍTULO IV · CORAZÓN DEL ABISMO",
                     text: "«¿Buscas los cofres de los antiguos guardianes? Recoge sus poderes: los vas a necesitar cuando baje al Salón.» — Umbra",
-                    duration: 7.5
+                    duration: 7.5,
+                    clipName: "umbra_wave10"
                 )
             case 14:
                 showStoryBeat(
@@ -2755,7 +2759,8 @@ final class GameModel: ObservableObject {
                     id: "wave_15_golem",
                     title: "👑 JEFE FINAL · UMBRA, EL GÓLEM DE VANTABLACK",
                     text: "«Al fin frente a frente, Lumi. Demuéstrame todo lo que aprendiste: Espejo, Esquive, Pulso de Luz y Vuelo.»",
-                    duration: 8.0
+                    duration: 8.0,
+                    clipName: "umbra_wave15"
                 )
             default:
                 break
@@ -10872,6 +10877,7 @@ struct WarpCircleButton: View {
             .foregroundStyle(model.showsLightRadialMenu ? .black : Color.cyan)
             .frame(width: 48, height: 48)
             .background(
+                model.showsLightRadialMenu
                     ? AnyShapeStyle(Color.cyan)
                     : AnyShapeStyle(Color.black.opacity(0.65)),
                 in: Circle()
@@ -12282,158 +12288,49 @@ struct CinematicPrologueView: View {
     }
 }
 
-private final class EpiloguePlayerContainerView: UIView {
-    override static var layerClass: AnyClass { AVPlayerLayer.self }
-    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
-}
-
-private struct EpilogueVideoPlayerView: UIViewRepresentable {
-    let url: URL
-    let onActChanged: (Int) -> Void
-    let onFinished: () -> Void
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(onActChanged: onActChanged, onFinished: onFinished)
-    }
-
-    func makeUIView(context: Context) -> EpiloguePlayerContainerView {
-        let view = EpiloguePlayerContainerView()
-        view.backgroundColor = .black
-        let player = AVPlayer(url: url)
-        player.actionAtItemEnd = .pause
-        view.playerLayer.player = player
-        view.playerLayer.videoGravity = .resizeAspectFill
-        context.coordinator.attach(to: player)
-        player.play()
-        return view
-    }
-
-    func updateUIView(_ uiView: EpiloguePlayerContainerView, context: Context) {}
-
-    static func dismantleUIView(_ uiView: EpiloguePlayerContainerView, coordinator: Coordinator) {
-        coordinator.detach()
-        uiView.playerLayer.player?.pause()
-        uiView.playerLayer.player = nil
-    }
-
-    final class Coordinator: NSObject {
-        private var player: AVPlayer?
-        private var timeObserver: Any?
-        private var endObserver: NSObjectProtocol?
-        private var lastAct: Int = -1
-        private let onActChanged: (Int) -> Void
-        private let onFinished: () -> Void
-
-        init(onActChanged: @escaping (Int) -> Void, onFinished: @escaping () -> Void) {
-            self.onActChanged = onActChanged
-            self.onFinished = onFinished
-        }
-
-        func attach(to player: AVPlayer) {
-            self.player = player
-            let interval = CMTime(seconds: 0.2, preferredTimescale: 600)
-            timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
-                guard let self else { return }
-                let sec = CMTimeGetSeconds(time)
-                let act = sec < 5.0 ? 0 : (sec < 10.0 ? 1 : 2)
-                if act != self.lastAct {
-                    self.lastAct = act
-                    self.onActChanged(act)
-                }
-            }
-            if let item = player.currentItem {
-                endObserver = NotificationCenter.default.addObserver(
-                    forName: .AVPlayerItemDidPlayToEndTime,
-                    object: item,
-                    queue: .main
-                ) { [weak self] _ in
-                    self?.onFinished()
-                }
-            }
-        }
-
-        func detach() {
-            if let timeObserver, let player {
-                player.removeTimeObserver(timeObserver)
-            }
-            timeObserver = nil
-            if let endObserver {
-                NotificationCenter.default.removeObserver(endObserver)
-            }
-            endObserver = nil
-            player = nil
-        }
-    }
-}
-
 struct CampaignVictoryModalView: View {
     @ObservedObject var model: GameModel
     @State private var epilogueIndex: Int = 0
     @State private var showingSummary: Bool = false
-    @State private var kenBurnsActive: Bool = false
-    @State private var spokenVideoActs: Set<Int> = []
-
-    private var epilogueVideoURL: URL? {
-        Bundle.main.url(forResource: "LumiEpilogue3D", withExtension: "mp4")
-    }
+    @State private var spokenActs: Set<Int> = []
+    private let frameTimer = Timer.publish(every: 1.0 / 60.0, on: .main, in: .common).autoconnect()
 
     private struct EpilogueSlide {
-        let imageName: String
         let chapterLabel: String
         let title: String
         let caption: String
+        let clipName: String
     }
 
     private let slides: [EpilogueSlide] = [
         EpilogueSlide(
-            imageName: "Epilogue1Redemption",
             chapterLabel: "EPÍLOGO I · LA REDENCIÓN DE UMBRA",
             title: "La sombra recuerda la luz",
-            caption: "Al quebrarse su armadura de Vantablack, el núcleo de Umbra vuelve a brillar en oro. El antiguo guardián, por fin libre del Apagón, descansa en paz."
+            caption: "Al caer su coraza de Vantablack, el núcleo de Umbra vuelve a brillar. Las luminarias y las aguas del Salón reflejan el fin del Apagón.",
+            clipName: "epilogue_1"
         ),
         EpilogueSlide(
-            imageName: "Epilogue2Dawn",
             chapterLabel: "EPÍLOGO II · EL AMANECER DEL PLANETA",
             title: "La luz regresa al mundo",
-            caption: "El pulso del Chrono-Core asciende desde el Salón Arcoíris hacia el cielo. Los océanos, las torres y cada rincón del planeta vuelven a iluminarse."
+            caption: "El pulso del Chrono-Core cruza el Portal Espejo e ilumina el Gran Salón Arcoíris. Todo el santuario vuelve a resplandecer.",
+            clipName: "epilogue_2"
         ),
         EpilogueSlide(
-            imageName: "Epilogue3Guardian",
             chapterLabel: "EPÍLOGO III · EL NUEVO GUARDIÁN",
             title: "El ciclo se cierra",
-            caption: "Un nuevo amanecer comienza. Lumi —la pequeña chispa que no se rindió ante la oscuridad— vela ahora sobre un mundo restaurado."
+            caption: "Un nuevo amanecer comienza. Tu propio Lumi —la pequeña chispa que no se rindió— vela ahora sobre un mundo restaurado.",
+            clipName: "epilogue_3"
         )
     ]
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
-
-            if !showingSummary, let videoURL = epilogueVideoURL, slides.indices.contains(epilogueIndex) {
+            if !showingSummary, slides.indices.contains(epilogueIndex) {
                 let slide = slides[epilogueIndex]
-                EpilogueVideoPlayerView(
-                    url: videoURL,
-                    onActChanged: { act in
-                        withAnimation(.easeInOut(duration: 0.35)) {
-                            epilogueIndex = act
-                        }
-                        if model.footstepsEnabled, !spokenVideoActs.contains(act), slides.indices.contains(act) {
-                            spokenVideoActs.insert(act)
-                            let s = slides[act]
-                            StoryVoiceNarrator.shared.speak("\(s.title). \(s.caption)", languageCode: model.effectiveLanguageCode, isBoss: false)
-                        }
-                    },
-                    onFinished: {
-                        StoryVoiceNarrator.shared.stop()
-                        withAnimation(.easeInOut(duration: 0.45)) {
-                            showingSummary = true
-                        }
-                    }
-                )
-                .ignoresSafeArea()
 
+                // Fondo transparente para ver el motor Metal 3 Ray Tracing en vivo + viñeta cinematográfica
                 LinearGradient(
-                    colors: [Color.black.opacity(0.50), Color.clear, Color.black.opacity(0.84)],
+                    colors: [Color.black.opacity(0.62), Color.clear, Color.clear, Color.black.opacity(0.86)],
                     startPoint: .top,
                     endPoint: .bottom
                 )
@@ -12451,10 +12348,7 @@ struct CampaignVictoryModalView: View {
                         }
                         Spacer()
                         Button {
-                            StoryVoiceNarrator.shared.stop()
-                            withAnimation(.easeInOut(duration: 0.35)) {
-                                showingSummary = true
-                            }
+                            finishEpilogue()
                         } label: {
                             Text("Omitir")
                                 .font(.system(size: 12, weight: .bold, design: .rounded))
@@ -12482,7 +12376,7 @@ struct CampaignVictoryModalView: View {
                             .multilineTextAlignment(.center)
                         Text(slide.caption)
                             .font(.system(size: 14, weight: .medium, design: .serif))
-                            .foregroundStyle(.white.opacity(0.94))
+                            .foregroundStyle(.white.opacity(0.95))
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: 560)
                     }
@@ -12492,122 +12386,34 @@ struct CampaignVictoryModalView: View {
                     .padding(.bottom, 26)
                     .allowsHitTesting(false)
                 }
-                .onDisappear {
-                    StoryVoiceNarrator.shared.stop()
-                }
-            } else if !showingSummary, slides.indices.contains(epilogueIndex) {
-                let slide = slides[epilogueIndex]
-                GeometryReader { geo in
-                    Image(slide.imageName)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .scaleEffect(kenBurnsActive ? 1.11 : 1.0)
-                        .offset(x: kenBurnsActive ? -10 : 10)
-                        .clipped()
-                        .animation(.easeInOut(duration: 7.5), value: kenBurnsActive)
-                }
-                .ignoresSafeArea()
-
-                LinearGradient(
-                    colors: [Color.black.opacity(0.65), Color.clear, Color.black.opacity(0.88)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .ignoresSafeArea()
-
-                VStack {
-                    HStack {
-                        HStack(spacing: 6) {
-                            ForEach(0..<slides.count, id: \.self) { idx in
-                                Capsule()
-                                    .fill(idx <= epilogueIndex ? Color.yellow : Color.white.opacity(0.28))
-                                    .frame(width: idx == epilogueIndex ? 28 : 12, height: 4)
-                            }
-                        }
-                        Spacer()
-                        Button {
-                            StoryVoiceNarrator.shared.stop()
-                            withAnimation(.easeInOut(duration: 0.35)) {
-                                showingSummary = true
-                            }
-                        } label: {
-                            Text("Omitir")
-                                .font(.system(size: 12, weight: .bold, design: .rounded))
-                                .foregroundStyle(.white.opacity(0.85))
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 6)
-                                .background(Color.black.opacity(0.55), in: Capsule())
-                                .overlay(Capsule().stroke(Color.white.opacity(0.25), lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.horizontal, 24)
-                    .padding(.top, 18)
-
-                    Spacer()
-
-                    VStack(spacing: 10) {
-                        Text(slide.chapterLabel)
-                            .font(.system(size: 11, weight: .black, design: .monospaced))
-                            .foregroundStyle(.cyan)
-                            .tracking(1.6)
-                        Text(slide.title)
-                            .font(.system(size: 26, weight: .black, design: .serif))
-                            .foregroundStyle(LinearGradient(colors: [.white, .yellow], startPoint: .top, endPoint: .bottom))
-                            .multilineTextAlignment(.center)
-                        Text(slide.caption)
-                            .font(.system(size: 14.5, weight: .medium, design: .serif))
-                            .foregroundStyle(.white.opacity(0.94))
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: 560)
-                            .padding(.bottom, 6)
-
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            advanceSlide()
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text(epilogueIndex < slides.count - 1 ? "Siguiente escena" : "Ver recompensa final")
-                                    .font(.system(size: 13, weight: .black, design: .rounded))
-                                Image(systemName: "arrow.right")
-                                    .font(.system(size: 12, weight: .black))
-                            }
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 22)
-                            .padding(.vertical, 10)
-                            .background(LinearGradient(colors: [.yellow, .orange], startPoint: .leading, endPoint: .trailing), in: Capsule())
-                            .shadow(color: .yellow.opacity(0.45), radius: 10)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.horizontal, 28)
-                    .padding(.bottom, 26)
-                }
-                .id(epilogueIndex)
-                .transition(.opacity)
                 .onAppear {
-                    kenBurnsActive = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                        kenBurnsActive = true
+                    model.liveEpilogueTime = 0
+                    model.isPlayingLiveEpilogue = true
+                    triggerActVoiceIfNeeded(0)
+                }
+                .onReceive(frameTimer) { _ in
+                    guard !showingSummary else { return }
+                    model.liveEpilogueTime += 1.0 / 60.0
+                    let t = model.liveEpilogueTime
+                    let act = t < 6.0 ? 0 : (t < 12.0 ? 1 : 2)
+                    if act != epilogueIndex {
+                        withAnimation(.easeInOut(duration: 0.4)) {
+                            epilogueIndex = act
+                        }
+                        triggerActVoiceIfNeeded(act)
                     }
-                    if model.footstepsEnabled {
-                        StoryVoiceNarrator.shared.speak("\(slide.title). \(slide.caption)", languageCode: model.effectiveLanguageCode, isBoss: false)
+                    if t >= 18.0 {
+                        finishEpilogue()
                     }
                 }
                 .onDisappear {
+                    model.isPlayingLiveEpilogue = false
                     StoryVoiceNarrator.shared.stop()
                 }
             } else {
-                Image("Epilogue3Guardian")
-                    .resizable()
-                    .scaledToFill()
-                    .ignoresSafeArea()
-                    .blur(radius: 10)
-                    .opacity(0.35)
+                Color.black.opacity(0.75).ignoresSafeArea()
 
                 VStack(spacing: 16) {
-                    // Shiny Crown Icon
                     ZStack {
                         Circle()
                             .fill(RadialGradient(colors: [Color.yellow.opacity(0.35), Color.clear], center: .center, startRadius: 10, endRadius: 65))
@@ -12687,17 +12493,18 @@ struct CampaignVictoryModalView: View {
         }
     }
 
-    private func advanceSlide() {
-        withAnimation(.easeInOut(duration: 0.45)) {
-            if epilogueIndex + 1 < slides.count {
-                epilogueIndex += 1
-                kenBurnsActive = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                    kenBurnsActive = true
-                }
-            } else {
-                showingSummary = true
-            }
+    private func triggerActVoiceIfNeeded(_ act: Int) {
+        guard model.footstepsEnabled, !spokenActs.contains(act), slides.indices.contains(act) else { return }
+        spokenActs.insert(act)
+        let slide = slides[act]
+        StoryVoiceNarrator.shared.speak("\(slide.title). \(slide.caption)", languageCode: model.effectiveLanguageCode, isBoss: false, clipName: slide.clipName)
+    }
+
+    private func finishEpilogue() {
+        model.isPlayingLiveEpilogue = false
+        StoryVoiceNarrator.shared.stop()
+        withAnimation(.easeInOut(duration: 0.4)) {
+            showingSummary = true
         }
     }
 }

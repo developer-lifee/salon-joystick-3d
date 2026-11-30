@@ -1486,6 +1486,8 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
     var onLightPulseStunned: ((Int) -> Void)?
     var onBossPhaseChanged: ((Int) -> Void)?
     private var lastReportedBossPhase: Int = 0
+    var isEpilogueCinematicActive: Bool = false
+    var epilogueCinematicTime: Float = 0
     private var mirrorRaisedAt: Float = -10
     private var lastHeldToolForParry: GameHeldTool = .none
     private var dashTimeRemaining: Float = 0
@@ -2489,7 +2491,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
     private var remotePlayerMeltProgress: Float = 0
 
     private func accumulateDamage(_ amount: Float) {
-        if dashInvulnerableRemaining > 0 { return } // 💨 Esquive: sin daño durante el deslizamiento
+        if dashInvulnerableRemaining > 0 || isEpilogueCinematicActive { return } // 💨 Esquive / Epílogo: sin daño
         pendingDamageAccumulator += amount
     }
 
@@ -6118,7 +6120,38 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
         // 🔒 1ª Persona FPS Fija: Se mantiene siempre en primera persona (la 3ª persona se conserva en el código pero archivada/inactiva)
         let effectiveCameraMode: GameCameraMode = cameraMode
 
-        if effectiveCameraMode == .firstPerson {
+        if isEpilogueCinematicActive {
+            // 🎬 Director Cinematográfico en Vivo (Metal 3 Ray Tracing Epílogo en tiempo real usando los assets del juego)
+            let t = max(0, epilogueCinematicTime)
+            func smooth01(_ v: Float) -> Float {
+                let c = max(0, min(1, v))
+                return c * c * (3 - 2 * c)
+            }
+            if t < 6.0 {
+                // Acto 1 (0–6 s): Barrido reflejado sobre la piscina y Salón Principal mirando al Portal Espejo
+                let a = smooth01(t / 6.0)
+                cameraPosition = mix(SIMD3<Float>(-6.8, 2.2, -5.2), SIMD3<Float>(5.4, 3.1, 2.5), t: a)
+                let lookTarget = mix(SIMD3<Float>(0.0, 1.3, 8.0), SIMD3<Float>(0.0, 2.0, 16.5), t: a)
+                cameraForward = simd_normalize(lookTarget - cameraPosition)
+                fieldOfView = 66
+            } else if t < 12.0 {
+                // Acto 2 (6–12 s): Vuelo aéreo atravesando el Portal hacia el Gran Salón Arcoíris iluminado
+                let a = smooth01((t - 6.0) / 6.0)
+                cameraPosition = mix(SIMD3<Float>(0.0, 3.6, 16.5), SIMD3<Float>(8.8, 6.6, 43.0), t: a)
+                let lookTarget = mix(SIMD3<Float>(0.0, 2.2, 34.0), SIMD3<Float>(0.0, 2.0, 58.0), t: a)
+                cameraForward = simd_normalize(lookTarget - cameraPosition)
+                fieldOfView = 70
+            } else {
+                // Acto 3 (12–18 s): Órbita heroica alrededor de tu propio Lumi en el mundo restaurado
+                let a = smooth01((t - 12.0) / 6.0)
+                let ang = -0.85 + a * 1.70
+                let basePos = (playerPosition.y < -4.5) ? SIMD3<Float>(playerPosition.x, max(-10.5, playerPosition.y), playerPosition.z) : playerPosition
+                cameraPosition = basePos + SIMD3<Float>(sin(ang) * 3.6, 1.85 - a * 0.25, cos(ang) * 3.6)
+                let lookTarget = basePos + SIMD3<Float>(0, 0.95, 0)
+                cameraForward = simd_normalize(lookTarget - cameraPosition)
+                fieldOfView = 60
+            }
+        } else if effectiveCameraMode == .firstPerson {
             let pitchCosine = cos(firstPersonPitch)
             cameraForward = simd_normalize(SIMD3<Float>(
                 viewForward.x * pitchCosine,
@@ -6356,10 +6389,14 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
         }
 
         let renderTool: GameHeldTool
-        switch heldTool {
-        case .laser: renderTool = (!laserRecharging && laserBattery > 0.005) ? .laser : .none
-        case .mirror: renderTool = (!mirrorOverheated) ? .mirror : .none
-        default: renderTool = heldTool
+        if isEpilogueCinematicActive {
+            renderTool = .none
+        } else {
+            switch heldTool {
+            case .laser: renderTool = (!laserRecharging && laserBattery > 0.005) ? .laser : .none
+            case .mirror: renderTool = (!mirrorOverheated) ? .mirror : .none
+            default: renderTool = heldTool
+            }
         }
 
         let isUnderwaterShooting = currentlyInPool && cameraPosition.y < 0.20
@@ -6374,7 +6411,12 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             }
         }
 
-        let isBlackout = lightStates.areAllLightsOff
+        let epiLightBoost: Float = isEpilogueCinematicActive ? min(1.0, epilogueCinematicTime / 3.0) : 0.0
+        let postIntensity = max(lightStates.effectiveIntensity(.post), epiLightBoost)
+        let piscinaIntensity = max(lightStates.effectiveIntensity(.piscinaNeon), epiLightBoost)
+        let sheeritIntensity = max(lightStates.effectiveIntensity(.sheeritNeon), epiLightBoost)
+        let poolStripsIntensity = max(lightStates.effectiveIntensity(.poolStrips), epiLightBoost)
+        let isBlackout = lightStates.areAllLightsOff && epiLightBoost <= 0.01
         let isSubterraneanIlluminated = !isBlackout && (cameraPosition.y <= -4.75 || playerPosition.y <= -4.75)
         let isPoolSubmerged = !isBlackout && (currentlyInPool && cameraPosition.y < 0.20)
         let activeLightPos = isSubterraneanIlluminated ? SIMD4<Float>(0.0, -5.2, 0.0, 1) : (isPoolSubmerged ? SIMD4<Float>(-1.5, -3.5, -1.5, 1) : SIMD4<Float>(-7.55, 2.72, 12.65, 1))
@@ -6386,7 +6428,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
         } else if isPoolSubmerged {
             activeLightColor = SIMD4<Float>(0.08, 0.85, 0.95, 38.0)
         } else {
-            activeLightColor = SIMD4<Float>(1.0, 0.66, 0.24, lightStates.effectiveIntensity(.post) * 46)
+            activeLightColor = SIMD4<Float>(1.0, 0.66, 0.24, postIntensity * 46)
         }
 
         let moveMagnitude = Float(hypot(joystick.dx, joystick.dy))
@@ -6427,10 +6469,10 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             toolDirection: SIMD4<Float>(effectiveToolDirection, 0),
             toolParameters: SIMD4<Float>(Float(renderTool.rawValue), effectiveToolParamY, isSlowMotionActive ? 1.0 : 0.0, isSplitScreenMode ? 1.0 : 0.0),
             lightStates: SIMD4<Float>(
-                lightStates.effectiveIntensity(.post),
-                lightStates.effectiveIntensity(.piscinaNeon),
-                lightStates.effectiveIntensity(.sheeritNeon),
-                lightStates.effectiveIntensity(.poolStrips)
+                postIntensity,
+                piscinaIntensity,
+                sheeritIntensity,
+                poolStripsIntensity
             ),
             secondaryCameraPosition: SIMD4<Float>(secondaryCameraPos, 1.0),
             secondaryCameraForward: SIMD4<Float>(secondaryCameraFwd, 0.0),
@@ -6550,9 +6592,9 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
         // 🎯 🦾 Oclusión del Jugador y Near Clipping con Espejos Realistas:
         let headPos = playerPosition + SIMD3<Float>(0, 1.15, 0)
         let distToCamera = simd_distance(lakituPosition, headPos)
-        let shouldHideInThirdPerson = !isDeflatedOrDead && (!isFirstPerson && (distToCamera < 1.25 || (isClimbingLadder && distToCamera < 1.50)))
+        let shouldHideInThirdPerson = isEpilogueCinematicActive ? false : (!isDeflatedOrDead && (!isFirstPerson && (distToCamera < 1.25 || (isClimbingLadder && distToCamera < 1.50))))
         let playerRenderPos = shouldHideInThirdPerson ? SIMD3<Float>(0, -500, 0) : pPos
-        let playerInstanceMask: UInt32 = isDeflatedOrDead ? 0x01 : (isFirstPerson ? 0x02 : (shouldHideInThirdPerson ? 0x00 : 0x01))
+        let playerInstanceMask: UInt32 = (isDeflatedOrDead || isEpilogueCinematicActive) ? 0x01 : (isFirstPerson ? 0x02 : (shouldHideInThirdPerson ? 0x00 : 0x01))
 
         let playerASIndex: UInt32
         if isPlayerDead {

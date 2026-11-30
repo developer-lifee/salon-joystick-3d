@@ -187,12 +187,38 @@ struct CampaignSaveSlot: Codable, Identifiable, Equatable {
     }
 }
 
-/// 🎙️ Narrador en vivo (AVSpeechSynthesizer) para la voz grave de Umbra durante las oleadas y la narración del Epílogo.
+/// 🎙️ Narrador de estudio (reproduce archivos reales .m4a / .mp3 de Flow Voice / ElevenLabs si están en el bundle;
+/// desactiva el TTS robótico por defecto para mantener la inmersión cinematográfica).
 final class StoryVoiceNarrator {
     static let shared = StoryVoiceNarrator()
     private let synth = AVSpeechSynthesizer()
+    private var audioPlayer: AVAudioPlayer?
+    var useRoboticTTSFallback: Bool = false
 
-    func speak(_ text: String, languageCode: String, isBoss: Bool = false) {
+    func playClip(_ clipName: String) {
+        stop()
+        let url = Bundle.main.url(forResource: clipName, withExtension: "m4a")
+            ?? Bundle.main.url(forResource: clipName, withExtension: "mp3")
+            ?? Bundle.main.url(forResource: clipName, withExtension: "wav")
+        guard let url, let player = try? AVAudioPlayer(contentsOf: url) else { return }
+        player.volume = 1.0
+        player.prepareToPlay()
+        player.play()
+        audioPlayer = player
+    }
+
+    func speak(_ text: String, languageCode: String, isBoss: Bool = false, clipName: String? = nil) {
+        if let clipName {
+            let url = Bundle.main.url(forResource: clipName, withExtension: "m4a")
+                ?? Bundle.main.url(forResource: clipName, withExtension: "mp3")
+                ?? Bundle.main.url(forResource: clipName, withExtension: "wav")
+            if url != nil {
+                playClip(clipName)
+                return
+            }
+        }
+        guard useRoboticTTSFallback else { return }
+
         let cleaned = text
             .replacingOccurrences(of: "«", with: "")
             .replacingOccurrences(of: "»", with: "")
@@ -200,9 +226,7 @@ final class StoryVoiceNarrator {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return }
 
-        if synth.isSpeaking {
-            synth.stopSpeaking(at: .immediate)
-        }
+        stop()
         let utterance = AVSpeechUtterance(string: cleaned)
         let bcp47: String = {
             switch languageCode.prefix(2).lowercased() {
@@ -233,6 +257,8 @@ final class StoryVoiceNarrator {
     }
 
     func stop() {
+        audioPlayer?.stop()
+        audioPlayer = nil
         if synth.isSpeaking {
             synth.stopSpeaking(at: .immediate)
         }

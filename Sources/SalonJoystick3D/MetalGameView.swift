@@ -448,6 +448,8 @@ struct MetalGameView: UIViewRepresentable {
             r.perfectParryUnlocked = model.hasChronicleReward(.perfectParry)
             r.piercingLaserUnlocked = model.hasChronicleReward(.piercing)
             r.photonFlightUnlocked = model.hasChronicleReward(.photonFlight)
+            r.isEpilogueCinematicActive = model.isPlayingLiveEpilogue
+            r.epilogueCinematicTime = model.liveEpilogueTime
         }
     }
 
