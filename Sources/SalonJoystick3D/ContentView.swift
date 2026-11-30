@@ -12663,11 +12663,7 @@ struct MainMenuView: View {
                         //  iOS 18 Control Center Liquid Glass Action Tiles (Paleta Unificada Cyan & Pink)
                         VStack(spacing: isCompactLandscape ? 9 : 14) {
                             Button {
-                                if model.isAnyMultiplayerConnected {
-                                    model.startGame()
-                                } else {
-                                    model.startSinglePlayerOrPrologue()
-                                }
+                                model.startGame()
                             } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: model.isAnyMultiplayerConnected ? "bolt.horizontal.circle.fill" : "play.fill")
@@ -12698,41 +12694,6 @@ struct MainMenuView: View {
                                     }
                                 )
                                 .shadow(color: Color(red: 1.0, green: 0.28, blue: 0.65).opacity(0.55), radius: 12)
-                            }
-                            .buttonStyle(.plain)
-
-                            // 🎬 Lore & Prólogo Cinematográfico (Narrado con IA y Concept Art)
-                            Button {
-                                model.showsPrologueScreen = true
-                            } label: {
-                                HStack(spacing: 10) {
-                                    Image(systemName: "film.stack.fill")
-                                        .font(isCompactLandscape ? .subheadline.bold() : .title3.bold())
-                                        .foregroundStyle(Color.yellow)
-                                    Text(model.slang.loreButtonTitle)
-                                        .font(isCompactLandscape ? .subheadline.bold() : .headline.bold())
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.80)
-                                }
-                                .foregroundStyle(.white)
-                                .frame(maxWidth: isCompactLandscape ? 360 : 390, minHeight: isCompactLandscape ? 44 : 52)
-                                .background(
-                                    ZStack {
-                                        RoundedRectangle(cornerRadius: isCompactLandscape ? 16 : 22)
-                                            .fill(Color.white.opacity(0.14))
-                                            .background(Color.black.opacity(0.40), in: RoundedRectangle(cornerRadius: isCompactLandscape ? 16 : 22))
-                                        RoundedRectangle(cornerRadius: isCompactLandscape ? 16 : 22)
-                                            .stroke(
-                                                LinearGradient(
-                                                    colors: [Color.yellow.opacity(0.85), Color.orange.opacity(0.85)],
-                                                    startPoint: .leading,
-                                                    endPoint: .trailing
-                                                ),
-                                                lineWidth: 1.4
-                                            )
-                                    }
-                                )
-                                .shadow(color: Color.yellow.opacity(0.35), radius: 8)
                             }
                             .buttonStyle(.plain)
 
