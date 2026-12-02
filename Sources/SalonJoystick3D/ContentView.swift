@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import AVKit
 import Metal
 import StoreKit
 import Combine
@@ -12313,6 +12314,25 @@ struct CinematicPrologueView: View {
     }
 }
 
+struct EpilogueVideoPlayerView: UIViewRepresentable {
+    let url: URL
+    func makeUIView(context: Context) -> PlayerContainerView {
+        let view = PlayerContainerView()
+        let player = AVPlayer(url: url)
+        player.isMuted = true
+        player.actionAtItemEnd = .pause
+        view.playerLayer.player = player
+        view.playerLayer.videoGravity = .resizeAspectFill
+        player.play()
+        return view
+    }
+    func updateUIView(_ uiView: PlayerContainerView, context: Context) {}
+    final class PlayerContainerView: UIView {
+        override static var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    }
+}
+
 struct CampaignVictoryModalView: View {
     @ObservedObject var model: GameModel
     @State private var epilogueIndex: Int = 0
@@ -12352,26 +12372,16 @@ struct CampaignVictoryModalView: View {
         ZStack {
             if !showingSummary, slides.indices.contains(epilogueIndex) {
                 let slide = slides[epilogueIndex]
-                let actProgress = max(0, min(1, (Double(model.liveEpilogueTime) - Double(epilogueIndex) * 6.0) / 6.0))
-                let kenBurnsScale = 1.02 + CGFloat(actProgress) * 0.10
-                let kenBurnsOffsetX = CGFloat((epilogueIndex % 2 == 0 ? 1.0 : -1.0) * (actProgress - 0.5) * 18.0)
 
-                // Ilustración cinematográfica 2D de la historia con movimiento Ken Burns
+                // Animación 2D Diorama Cel-Shaded (LumiEpilogue2D.mp4)
                 ZStack {
                     Color.black.ignoresSafeArea()
-                    if let url = Bundle.main.url(forResource: slide.clipName, withExtension: "jpg"),
-                       let uiImg = UIImage(contentsOfFile: url.path) {
-                        Image(uiImage: uiImg)
-                            .resizable()
-                            .scaledToFill()
-                            .scaleEffect(kenBurnsScale)
-                            .offset(x: kenBurnsOffsetX)
+                    if let url = Bundle.main.url(forResource: "LumiEpilogue2D", withExtension: "mp4") {
+                        EpilogueVideoPlayerView(url: url)
                             .ignoresSafeArea()
-                            .id(slide.clipName)
-                            .transition(.opacity)
                     }
                     LinearGradient(
-                        colors: [Color.black.opacity(0.65), Color.clear, Color.clear, Color.black.opacity(0.88)],
+                        colors: [Color.black.opacity(0.62), Color.clear, Color.clear, Color.black.opacity(0.86)],
                         startPoint: .top,
                         endPoint: .bottom
                     )
@@ -12437,14 +12447,14 @@ struct CampaignVictoryModalView: View {
                     guard !showingSummary else { return }
                     model.liveEpilogueTime += 1.0 / 60.0
                     let t = model.liveEpilogueTime
-                    let act = t < 6.0 ? 0 : (t < 12.0 ? 1 : 2)
+                    let act = t < 4.0 ? 0 : (t < 8.0 ? 1 : 2)
                     if act != epilogueIndex {
                         withAnimation(.easeInOut(duration: 0.4)) {
                             epilogueIndex = act
                         }
                         triggerActVoiceIfNeeded(act)
                     }
-                    if t >= 18.0 {
+                    if t >= 12.2 {
                         finishEpilogue()
                     }
                 }
