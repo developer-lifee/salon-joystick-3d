@@ -43,6 +43,8 @@ struct RTUniforms {
     float4 pulseTarget3;
     float4 pulseTarget4;
     float4 dashEffect;
+    float4 laserChargeFX;
+    float4 laserExplosionPos;
 };
 
 struct RTLaserResult {
@@ -2270,15 +2272,18 @@ kernel void raytracePatio(
             float primaryCurrentLen = min(pLen, maxDist);
             float3 pEndActual = pStart + pDir * primaryCurrentLen;
 
+            float overcharge = clamp(uniforms.laserChargeFX.x, 0.0f, 1.0f);
+            float beamScale = 1.0f + overcharge * 1.45f;
+
             float primaryBeam = laserBeamIntensity(
                 primaryOrigin,
                 primaryDirection,
                 firstSurfaceDistance,
                 pStart,
-                pEndActual, pixelAngle
+                pEndActual, pixelAngle, beamScale
             );
             if (hasBounce1) {
-                primaryBeam += laserBeamIntensity(bounce1Origin, bounce1BeamDirection, bounce1Distance, pStart, pEndActual, pixelAngle, 1.8f) * bounce1Throughput.x * 1.15f;
+                primaryBeam += laserBeamIntensity(bounce1Origin, bounce1BeamDirection, bounce1Distance, pStart, pEndActual, pixelAngle, 1.8f * beamScale) * bounce1Throughput.x * 1.15f;
             }
 
             float reflectedBeam = 0.0f;
@@ -2309,15 +2314,17 @@ kernel void raytracePatio(
                 }
             }
 
-            // 🔴 Slow-Motion Photon Pulse Head (Leading edge photon packet)
+            // 🔴 Slow-Motion Photon Pulse Head + Sobrecarga Continua
             float3 hitPoint = primaryOrigin + primaryDirection * firstSurfaceDistance;
             float distToPhoton = distance(hitPoint, photonFrontPos);
-            float photonPulse = 1.0f - smoothstep(0.04f, 0.28f, distToPhoton);
-            float photonGlow = 1.0f - smoothstep(0.01f, 0.65f, distToPhoton);
+            float photonPulse = 1.0f - smoothstep(0.04f, 0.28f + overcharge * 0.22f, distToPhoton);
+            float photonGlow = 1.0f - smoothstep(0.01f, 0.65f + overcharge * 0.55f, distToPhoton);
+            float3 beamCol = mix(float3(7.8f, 0.25f, 0.05f), float3(13.5f, 6.8f, 2.6f), overcharge);
+            float3 coreCol = mix(float3(18.0f, 1.2f, 0.3f), float3(24.0f, 14.0f, 6.0f), overcharge);
 
-            accumulated += float3(7.8f, 0.25f, 0.05f) * (primaryBeam * 0.85f + reflectedBeam * 0.65f)
-                         + float3(18.0f, 1.2f, 0.3f) * photonPulse
-                         + float3(4.5f, 0.4f, 0.1f) * photonGlow;
+            accumulated += beamCol * (primaryBeam * (0.85f + overcharge * 0.55f) + reflectedBeam * (0.65f + overcharge * 0.45f))
+                         + coreCol * photonPulse
+                         + float3(4.5f, 0.8f + overcharge * 2.2f, 0.1f + overcharge * 0.6f) * photonGlow;
         }
     } else if (uniforms.toolParameters.x > 2.5f && uniforms.toolParameters.y > 1.5f && laserResult.primaryEnd.w > 0.5f) {
         // 🛡️⚡ Rayo Reflejado por el Escudo Espejo (SOLO cuando un láser enemigo rebota contra el espejo!)
@@ -2517,6 +2524,24 @@ kernel void raytracePatio(
         float2 ndcScreen = float2((float(tid.x) / max(1.0f, float(width))) * 2.0f - 1.0f, (float(tid.y) / max(1.0f, float(height))) * 2.0f - 1.0f);
         float edgeGlow = smoothstep(0.50f, 1.15f, length(ndcScreen));
         accumulated += float3(0.08f, 0.85f, 1.35f) * edgeGlow * dPow * 0.65f;
+    }
+
+    // 💥 Explosión por Sobrecarga de Láser Continuo
+    if (uniforms.laserExplosionPos.w > 0.001f) {
+        float expT = uniforms.laserExplosionPos.w;
+        float3 expCenter = uniforms.laserExplosionPos.xyz;
+        float distToRay = length(cross(expCenter - primaryOrigin, primaryDirection));
+        if (dot(expCenter - primaryOrigin, primaryDirection) > 0.0f) {
+            float fireball = exp(-distToRay * (1.6f - 0.8f * (1.0f - expT))) * expT * 3.8f;
+            accumulated += float3(3.2f, 1.45f, 0.35f) * fireball;
+        }
+        if (firstSurfaceDistance < 45.0f) {
+            float3 wHit = primaryOrigin + primaryDirection * firstSurfaceDistance;
+            float rDist = length(wHit.xz - expCenter.xz);
+            float waveR = (1.0f - expT) * 6.0f;
+            float waveMask = smoothstep(0.55f, 0.0f, abs(rDist - waveR)) * expT;
+            accumulated += float3(4.2f, 1.8f, 0.4f) * waveMask;
+        }
     }
 
     if (isMirrorViewport) {

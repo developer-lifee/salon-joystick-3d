@@ -48,6 +48,8 @@ private struct RTUniforms {
     var pulseTarget3: SIMD4<Float> = .zero
     var pulseTarget4: SIMD4<Float> = .zero
     var dashEffect: SIMD4<Float> = .zero
+    var laserChargeFX: SIMD4<Float> = .zero
+    var laserExplosionPos: SIMD4<Float> = .zero
 }
 
 private struct RTLaserResult {
@@ -1507,6 +1509,10 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
     private var pulseOrbPosition: SIMD3<Float> = .zero
     private var pulseOriginPlayerPos: SIMD3<Float> = .zero
     private var pulseTargetPositions: [SIMD3<Float>] = Array(repeating: .zero, count: 5)
+    private var laserHoldDuration: Float = 0
+    private var laserOverchargeLevel: Float = 0
+    private var laserExplosionPosition: SIMD3<Float> = .zero
+    private var laserExplosionTimer: Float = 0
     private var handledDashRequestID = 0
     private var handledPulseRequestID = 0
     private var npcStunTimers = [Float](repeating: 0, count: 5)
@@ -1605,7 +1611,25 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
     ]
     private func activeSpawnPosition(for index: Int) -> SIMD3<Float> {
         let pool = (playerPosition.z > 17.8 && isRainbowGateUnlocked) ? rainbowSpawnPositions : npcSpawnPositions
-        return pool[index % pool.count]
+        let fwd = SIMD2<Float>(sin(cameraYaw), cos(cameraYaw))
+        let ranked = pool.sorted { a, b in
+            let distA = simd_distance(a, playerPosition)
+            let distB = simd_distance(b, playerPosition)
+            let safeA: Float = distA >= 11.0 ? 100.0 : distA * 5.0
+            let safeB: Float = distB >= 11.0 ? 100.0 : distB * 5.0
+            let dirA = SIMD2<Float>(a.x - playerPosition.x, a.z - playerPosition.z)
+            let dirB = SIMD2<Float>(b.x - playerPosition.x, b.z - playerPosition.z)
+            let dotA = simd_length(dirA) > 0.1 ? simd_dot(simd_normalize(dirA), fwd) : 0
+            let dotB = simd_length(dirB) > 0.1 ? simd_dot(simd_normalize(dirB), fwd) : 0
+            // Preferir flancos o detrás de la cámara (dot < 0.2) y lejos del jugador
+            let flankA: Float = dotA < 0.25 ? 35.0 : 0.0
+            let flankB: Float = dotB < 0.25 ? 35.0 : 0.0
+            return (safeA + flankA + distA * 0.6) > (safeB + flankB + distB * 0.6)
+        }
+        let topCount = min(3, ranked.count)
+        guard topCount > 0 else { return pool[index % pool.count] }
+        let pick = Int.random(in: 0..<topCount)
+        return ranked[pick]
     }
     private var floatPosition = SIMD3<Float>(-2.6, 0.015, -2.0)
     private var floatVelocity = SIMD2<Float>.zero
@@ -3785,7 +3809,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                     npcPositions[i].z += dir.y * 1.4
                 }
                 if isAuthorityForNPCs {
-                    npcHealths[i] = max(0, npcHealths[i] - 6.0)
+                    npcHealths[i] = max(0, npcHealths[i] - 110.0)
                     if npcHealths[i] <= 0 {
                         addInternalScore(250)
                         handleNPCElimination(index: i)
@@ -4846,14 +4870,54 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
         return (hitObstacle, closestHitDist, bestHitPoint)
     }
 
+    private func triggerOverchargeExplosion(at center: SIMD3<Float>, power: Float) {
+        laserExplosionPosition = center + SIMD3<Float>(0, 1.0, 0)
+        laserExplosionTimer = 0.65
+        pendingWaterImpulse = SIMD4<Float>(center.x, center.z, -2.0 * power, 1)
+        audio.playLightsaberDefeatSound(at: center)
+        guard isAuthorityForNPCs else { return }
+        let splashDamage = 45.0 * power
+        for k in npcPositions.indices where npcRespawnTimers[k] <= 0 && npcHealths[k] > 0 {
+            let d = simd_distance(npcPositions[k], center)
+            if d < 5.5 {
+                npcHealths[k] = max(0, npcHealths[k] - splashDamage)
+                npcStunTimers[k] = max(npcStunTimers[k], 1.5)
+                let push = npcPositions[k] - center
+                let flat = SIMD2<Float>(push.x, push.z)
+                if simd_length(flat) > 0.05 {
+                    let dir = simd_normalize(flat)
+                    npcPositions[k].x += dir.x * 1.2
+                    npcPositions[k].z += dir.y * 1.2
+                }
+                if npcHealths[k] <= 0 {
+                    addInternalScore(250)
+                    handleNPCElimination(index: k)
+                }
+            }
+        }
+        onNPCHealthsUpdate?(npcHealths)
+    }
+
     private func checkCombatHits(dt: Float) {
+        if laserExplosionTimer > 0 {
+            laserExplosionTimer = max(0, laserExplosionTimer - dt)
+        }
         for i in playerLaserHitCooldowns.indices {
             if playerLaserHitCooldowns[i] > 0 {
                 playerLaserHitCooldowns[i] = max(0, playerLaserHitCooldowns[i] - dt)
             }
         }
 
-        guard !isPlayerDead, !isGamePaused, heldTool == .laser, !laserRecharging, laserActiveRemaining > 0, laserBattery > 0.005 else { return }
+        let isFiringLaser = !isPlayerDead && !isGamePaused && heldTool == .laser && !laserRecharging && laserActiveRemaining > 0 && laserBattery > 0.005
+        if isFiringLaser {
+            laserHoldDuration = min(2.0, laserHoldDuration + dt)
+            laserOverchargeLevel = min(1.0, laserHoldDuration / 1.5)
+        } else {
+            laserHoldDuration = max(0, laserHoldDuration - dt * 2.5)
+            laserOverchargeLevel = min(1.0, laserHoldDuration / 1.5)
+        }
+
+        guard isFiringLaser else { return }
 
         let origin: SIMD3<Float>
         let direction: SIMD3<Float>
@@ -4905,8 +4969,9 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
 
         if let closestIndex, playerLaserHitCooldowns[closestIndex] <= 0 {
             playerLaserHitCooldowns[closestIndex] = 0.20
-            // El Fotófago absorbe parte de los fotones directos (armadura Vantablack), requiriendo más impactos o usar el espejo
-            let damage: Float = ((closestIndex >= 3) ? 26.0 : 35.0) * laserDamageMultiplier
+            // El Fotófago absorbe parte de los fotones directos (armadura Vantablack), pero mantener el láser escala el daño hasta 2.4x
+            let overchargeMult: Float = 1.0 + laserOverchargeLevel * 1.4
+            let damage: Float = ((closestIndex >= 3) ? 26.0 : 35.0) * laserDamageMultiplier * overchargeMult
             // 🔆 Rayo perforante (técnica desbloqueada): el láser sigue y daña al siguiente enemigo en la línea (60%)
             if piercingLaserUnlocked && isAuthorityForNPCs {
                 var secondIdx: Int?
@@ -4934,9 +4999,13 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
                 onNPCHealthsUpdate?(npcHealths)
 
                 if npcHealths[closestIndex] <= 0 {
-                    audio.playEnemyHitSound(at: npcPositions[closestIndex] + SIMD3<Float>(0, 0.9, 0))
+                    let defeatedPos = npcPositions[closestIndex]
+                    audio.playEnemyHitSound(at: defeatedPos + SIMD3<Float>(0, 0.9, 0))
                     addInternalScore(250)
                     handleNPCElimination(index: closestIndex)
+                    if laserOverchargeLevel >= 0.40 {
+                        triggerOverchargeExplosion(at: defeatedPos, power: laserOverchargeLevel)
+                    }
                 } else {
                     audio.playEnemyHitSound(at: npcPositions[closestIndex] + SIMD3<Float>(0, 0.9, 0))
                     addInternalScore(25)
@@ -6585,6 +6654,10 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
         }
         if dashEffectTimer > 0 {
             uniforms.dashEffect = SIMD4<Float>(playerPosition, min(1.0, dashEffectTimer / 0.35))
+        }
+        uniforms.laserChargeFX = SIMD4<Float>(laserOverchargeLevel, laserExplosionTimer > 0 ? min(1.0, laserExplosionTimer / 0.65) : 0, 0, 0)
+        if laserExplosionTimer > 0 {
+            uniforms.laserExplosionPos = SIMD4<Float>(laserExplosionPosition, min(1.0, laserExplosionTimer / 0.65))
         }
         // Saltos de cámara (warp, respawn) invalidan el historial temporal
         if simd_distance(cameraPosition, lastCameraPosition) > 2.5 {
