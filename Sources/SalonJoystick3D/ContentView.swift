@@ -12352,14 +12352,31 @@ struct CampaignVictoryModalView: View {
         ZStack {
             if !showingSummary, slides.indices.contains(epilogueIndex) {
                 let slide = slides[epilogueIndex]
+                let actProgress = max(0, min(1, (Double(model.liveEpilogueTime) - Double(epilogueIndex) * 6.0) / 6.0))
+                let kenBurnsScale = 1.02 + CGFloat(actProgress) * 0.10
+                let kenBurnsOffsetX = CGFloat((epilogueIndex % 2 == 0 ? 1.0 : -1.0) * (actProgress - 0.5) * 18.0)
 
-                // Fondo transparente para ver el motor Metal 3 Ray Tracing en vivo + viñeta cinematográfica
-                LinearGradient(
-                    colors: [Color.black.opacity(0.62), Color.clear, Color.clear, Color.black.opacity(0.86)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .ignoresSafeArea()
+                // Ilustración cinematográfica 2D de la historia con movimiento Ken Burns
+                ZStack {
+                    Color.black.ignoresSafeArea()
+                    if let url = Bundle.main.url(forResource: slide.clipName, withExtension: "jpg"),
+                       let uiImg = UIImage(contentsOfFile: url.path) {
+                        Image(uiImage: uiImg)
+                            .resizable()
+                            .scaledToFill()
+                            .scaleEffect(kenBurnsScale)
+                            .offset(x: kenBurnsOffsetX)
+                            .ignoresSafeArea()
+                            .id(slide.clipName)
+                            .transition(.opacity)
+                    }
+                    LinearGradient(
+                        colors: [Color.black.opacity(0.65), Color.clear, Color.clear, Color.black.opacity(0.88)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .ignoresSafeArea()
+                }
                 .allowsHitTesting(false)
 
                 VStack {

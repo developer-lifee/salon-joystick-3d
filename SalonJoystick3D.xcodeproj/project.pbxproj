@@ -21,6 +21,9 @@
 		E8B2A9C102F3A4B5C6D7E8F9 /* GameCenterManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8B2A9C102F3A4B5C6D7E8FA /* GameCenterManager.swift */; };
 		E8B2A9C102F3A4B5C6D7E8FC /* GameKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E8B2A9C102F3A4B5C6D7E8FB /* GameKit.framework */; };
 		A1C0FFEE0000000000000003 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = A1C0FFEE0000000000000004 /* Localizable.xcstrings */; };
+		E10000010000000000000001 /* epilogue_1.jpg in Resources */ = {isa = PBXBuildFile; fileRef = E10000010000000000000002 /* epilogue_1.jpg */; };
+		E10000010000000000000003 /* epilogue_2.jpg in Resources */ = {isa = PBXBuildFile; fileRef = E10000010000000000000004 /* epilogue_2.jpg */; };
+		E10000010000000000000005 /* epilogue_3.jpg in Resources */ = {isa = PBXBuildFile; fileRef = E10000010000000000000006 /* epilogue_3.jpg */; };
 		A10000000000000000000023 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000023 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -40,6 +43,9 @@
 		A1C0FFEE0000000000000006 /* LumiChronicle.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LumiChronicle.swift; path = Sources/SalonJoystick3D/LumiChronicle.swift; sourceTree = "<group>"; };
 		F80B8C4723ADB8C2229A9789 /* ContentView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ContentView.swift; path = Sources/SalonJoystick3D/ContentView.swift; sourceTree = "<group>"; };
 		A1C0FFEE0000000000000004 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; name = Localizable.xcstrings; path = Sources/SalonJoystick3D/Localizable.xcstrings; sourceTree = "<group>"; };
+		E10000010000000000000002 /* epilogue_1.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; name = epilogue_1.jpg; path = Sources/SalonJoystick3D/epilogue_1.jpg; sourceTree = "<group>"; };
+		E10000010000000000000004 /* epilogue_2.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; name = epilogue_2.jpg; path = Sources/SalonJoystick3D/epilogue_2.jpg; sourceTree = "<group>"; };
+		E10000010000000000000006 /* epilogue_3.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; name = epilogue_3.jpg; path = Sources/SalonJoystick3D/epilogue_3.jpg; sourceTree = "<group>"; };
 		B10000000000000000000023 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Assets.xcassets; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -99,6 +105,9 @@
 				63A029923029842700B06885 /* Recovered References */,
 				B10000000000000000000023 /* Assets.xcassets */,
 				A1C0FFEE0000000000000004 /* Localizable.xcstrings */,
+				E10000010000000000000002 /* epilogue_1.jpg */,
+				E10000010000000000000004 /* epilogue_2.jpg */,
+				E10000010000000000000006 /* epilogue_3.jpg */,
 			);
 			sourceTree = "<group>";
 		};
@@ -191,6 +200,9 @@
 			files = (
 				A10000000000000000000023 /* Assets.xcassets in Resources */,
 				A1C0FFEE0000000000000003 /* Localizable.xcstrings in Resources */,
+				E10000010000000000000001 /* epilogue_1.jpg in Resources */,
+				E10000010000000000000003 /* epilogue_2.jpg in Resources */,
+				E10000010000000000000005 /* epilogue_3.jpg in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
