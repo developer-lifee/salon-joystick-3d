@@ -1498,6 +1498,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
     var onBossPhaseChanged: ((Int) -> Void)?
     private var lastReportedBossPhase: Int = 0
     var isEpilogueCinematicActive: Bool = false
+    var isVictoryModalVisible: Bool = false
     var epilogueCinematicTime: Float = 0
     private var mirrorRaisedAt: Float = -10
     private var lastHeldToolForParry: GameHeldTool = .none
@@ -3844,6 +3845,23 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
     }
 
     private func updateNPCSimulation(dt: Float, rawDt: Float) {
+        if isEpilogueCinematicActive || isVictoryModalVisible {
+            for i in npcPositions.indices {
+                npcPositions[i].y = -10
+                currentBotLaserStarts[i] = .zero
+                currentBotLaserEnds[i] = .zero
+                botLaserActiveTimers[i] = 0
+                botLaserChargeTimers[i] = 0
+                botLaserPropagationDistances[i] = 0
+            }
+            let results = laserResultBuffer.contents().assumingMemoryBound(to: RTLaserResult.self)
+            results.pointee.bot0Start = .zero; results.pointee.bot0End = .zero
+            results.pointee.bot1Start = .zero; results.pointee.bot1End = .zero
+            results.pointee.bot2Start = .zero; results.pointee.bot2End = .zero
+            results.pointee.bot3Start = .zero; results.pointee.bot3End = .zero
+            results.pointee.bot4Start = .zero; results.pointee.bot4End = .zero
+            return
+        }
         if isVersusMode {
             // En modo Versus no hay bots; es un combate 1 vs 1 directo entre jugadores
             for index in npcPositions.indices {

@@ -466,6 +466,7 @@ struct MetalGameView: UIViewRepresentable {
             r.piercingLaserUnlocked = model.hasChronicleReward(.piercing)
             r.photonFlightUnlocked = model.hasChronicleReward(.photonFlight)
             r.isEpilogueCinematicActive = model.isPlayingLiveEpilogue
+            r.isVictoryModalVisible = model.showsCampaignVictoryModal
             r.epilogueCinematicTime = model.liveEpilogueTime
         }
     }
