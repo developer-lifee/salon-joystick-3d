@@ -38,11 +38,11 @@ enum ChronicleReward: String, Codable {
         switch self {
         case .perfectParry: return String(localized: "Sube el Escudo Espejo justo antes de que te llegue un láser: lo devuelves con el doble de daño.", bundle: .game)
         case .laserCore: return String(localized: "Tu láser hace 15% más daño. Se acumula.", bundle: .game)
-        case .dash: return String(localized: "Botón 💨 (o Shift): te deslizas rápido y ningún láser te hace daño durante el movimiento.", bundle: .game)
+        case .dash: return String(localized: "Botón 💨 (o Shift): impulso fotónico de 16.5 m/s con invulnerabilidad. Esquivar un láser activa Slow-Mo y +25% batería.", bundle: .game)
         case .shieldPlus: return String(localized: "Tu escudo azul sube 25 puntos más. Se acumula.", bundle: .game)
         case .piercing: return String(localized: "Tu láser atraviesa al primer enemigo y daña al que está detrás.", bundle: .game)
         case .cryoMirror: return String(localized: "El Escudo Espejo se enfría 40% más rápido: puedes sostenerlo más tiempo.", bundle: .game)
-        case .lightPulse: return String(localized: "Botón 💫 (o R): onda de luz que aturde 2 s a los enemigos a menos de 8 m.", bundle: .game)
+        case .lightPulse: return String(localized: "Botón 💫 (o R): invoca una Bola Disco Prismática en el cielo que refracta láseres a todos en 18 m (6 daño + aturdimiento).", bundle: .game)
         case .heartPlus: return String(localized: "Tu vida máxima sube 25 puntos.", bundle: .game)
         case .photonFlight: return String(localized: "Doble toque en Saltar para volar libremente en 3D hacia donde miras y combatir en el aire.", bundle: .game)
         }

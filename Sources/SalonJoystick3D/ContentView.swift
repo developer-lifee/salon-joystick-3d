@@ -6970,6 +6970,31 @@ final class ChiptuneAudioEngine {
         }
     }
 
+    func playLightPulseNovaSound() {
+        playLaserReflectionSound()
+        audioQueue.async { [weak self] in
+            guard let self, self.started, self.effectsEnabled, !self.isPaused else { return }
+            if let buffer = self.slowMoActivationBuffer {
+                self.slowMoFXNode.stop()
+                self.slowMoFXNode.volume = 0.85
+                self.slowMoFXNode.scheduleBuffer(buffer, at: nil)
+                self.slowMoFXNode.play()
+            }
+        }
+    }
+
+    func playPhotonDashSound() {
+        audioQueue.async { [weak self] in
+            guard let self, self.started, self.effectsEnabled, !self.isPaused else { return }
+            if let buffer = self.slowMoDeactivationBuffer {
+                self.slowMoFXNode.stop()
+                self.slowMoFXNode.volume = 0.60
+                self.slowMoFXNode.scheduleBuffer(buffer, at: nil)
+                self.slowMoFXNode.play()
+            }
+        }
+    }
+
     func playSwimStrokeSound(intensity: Float = 0.80) {
         audioQueue.async { [weak self] in
             guard let self, self.started, self.waterEnabled, !self.isPaused else { return }

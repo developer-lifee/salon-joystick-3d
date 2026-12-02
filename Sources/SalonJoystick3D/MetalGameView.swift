@@ -266,11 +266,28 @@ struct MetalGameView: UIViewRepresentable {
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                 }
             }
+            renderer.onPerfectDodge = { [weak model] in
+                Task { @MainActor in
+                    guard let model else { return }
+                    model.laserBattery = min(1.0, model.laserBattery + 0.25)
+                    model.showTransientBanner(String(localized: "⚡💨 ¡ESQUIVE PERFECTO! +25% Batería", bundle: .game), seconds: 1.5)
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    if !model.isSlowMotionActive {
+                        model.isSlowMotionActive = true
+                        model.audio.setSlowMotion(true)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.85) { [weak model] in
+                            guard let model, model.isSlowMotionActive else { return }
+                            model.isSlowMotionActive = false
+                            model.audio.setSlowMotion(false)
+                        }
+                    }
+                }
+            }
             renderer.onLightPulseStunned = { [weak model] count in
                 Task { @MainActor in
                     model?.showTransientBanner(count > 0
-                        ? String(localized: "💫 Pulso de Luz: \(count) enemigos aturdidos", bundle: .game)
-                        : String(localized: "💫 Pulso de Luz: no había enemigos cerca", bundle: .game), seconds: 1.8)
+                        ? String(localized: "🪩✨ ¡Bola Disco Prismática! \(count) enemigos alcanzados", bundle: .game)
+                        : String(localized: "🪩✨ ¡Bola Disco Prismática desplegada!", bundle: .game), seconds: 1.9)
                 }
             }
             renderer.onBossPhaseChanged = { [weak model] phase in

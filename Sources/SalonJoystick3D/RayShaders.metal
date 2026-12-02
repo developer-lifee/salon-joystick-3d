@@ -34,6 +34,15 @@ struct RTUniforms {
     // 🔦 Linterna de un jugador remoto: xyz = origen/dirección, w = 1 si está encendida
     float4 remoteFlashOrigin;
     float4 remoteFlashDirection;
+    // 🪩 Pulso de Luz (Bola Disco Prismática) y 💨 Esquive Fotónico
+    float4 pulseOrbPos;
+    float4 pulseOriginPos;
+    float4 pulseTarget0;
+    float4 pulseTarget1;
+    float4 pulseTarget2;
+    float4 pulseTarget3;
+    float4 pulseTarget4;
+    float4 dashEffect;
 };
 
 struct RTLaserResult {
@@ -2426,6 +2435,88 @@ kernel void raytracePatio(
         }
         // 🟢 w = 2 → láser de un compañero/jugador remoto (verde, color de equipo)
         accumulated += ((laserResult.bot4Start.w > 1.5f) ? float3(0.6f, 9.0f, 2.2f) : float3(7.5f, 0.10f, 8.8f)) * (botBeam * 1.05f);
+    }
+
+    // 🪩 Pulso de Luz: Bola Disco Prismática en el cielo + haz maestro + 5 rayos refractados
+    if (uniforms.pulseOrbPos.w > 0.001f) {
+        float pulseIntensity = uniforms.pulseOrbPos.w;
+        float3 orbCenter = uniforms.pulseOrbPos.xyz;
+        float orbRadius = 0.56f * min(1.0f, (1.0f - pulseIntensity) * 5.0f + 0.45f);
+        float simTime = uniforms.waterSimulation.x;
+
+        // 1. Esfera Disco facetada (intersección directa contra el rayo primario)
+        float3 oc = primaryOrigin - orbCenter;
+        float b = dot(oc, primaryDirection);
+        float c = dot(oc, oc) - orbRadius * orbRadius;
+        float disc = b * b - c;
+        if (disc > 0.0f) {
+            float tHit = -b - sqrt(disc);
+            if (tHit > 0.05f && tHit < firstSurfaceDistance) {
+                float3 hitP = primaryOrigin + primaryDirection * tHit;
+                float3 n = normalize(hitP - orbCenter);
+                float theta = atan2(n.z, n.x) + simTime * 4.2f;
+                float phi = acos(clamp(n.y, -0.999f, 0.999f));
+                float facetU = floor(theta * 3.8f);
+                float facetV = floor(phi * 4.5f);
+                float facetHash = fract(sin(facetU * 12.9898f + facetV * 78.233f) * 43758.5453f);
+                float3 rainbow = 0.5f + 0.5f * cos(6.28318f * (facetHash + simTime * 0.65f + float3(0.0f, 0.33f, 0.67f)));
+                float rim = pow(1.0f - abs(dot(n, -primaryDirection)), 1.6f);
+                float sparkle = smoothstep(0.62f, 0.98f, facetHash);
+                float3 discoCol = mix(float3(1.1f, 1.3f, 1.6f), rainbow * 4.2f, 0.65f) + float3(4.5f) * sparkle + float3(1.2f, 2.8f, 4.0f) * rim;
+                accumulated = discoCol * (0.75f + 0.65f * pulseIntensity);
+            }
+        }
+        // Halo suave alrededor de la bola disco
+        float distToOrbRay = length(cross(orbCenter - primaryOrigin, primaryDirection));
+        if (dot(orbCenter - primaryOrigin, primaryDirection) > 0.0f) {
+            float halo = exp(-distToOrbRay * 2.1f) * 1.45f * pulseIntensity;
+            accumulated += float3(0.45f, 1.85f, 2.8f) * halo;
+        }
+
+        // 2. Haz maestro desde Lumi hacia la Bola Disco
+        if (uniforms.pulseOriginPos.w > 0.5f) {
+            float masterBeam = laserBeamIntensity(primaryOrigin, primaryDirection, firstSurfaceDistance, uniforms.pulseOriginPos.xyz, orbCenter, pixelAngle, 1.45f);
+            if (hasBounce1) {
+                masterBeam += laserBeamIntensity(bounce1Origin, bounce1BeamDirection, bounce1Distance, uniforms.pulseOriginPos.xyz, orbCenter, pixelAngle, 1.8f) * bounce1Throughput.x * 1.15f;
+            }
+            accumulated += float3(5.5f, 8.2f, 10.5f) * masterBeam * pulseIntensity;
+        }
+
+        // 3. Hasta 5 láseres arcoíris refractados desde la Bola Disco hacia cada enemigo
+        float4 pTargets[5] = { uniforms.pulseTarget0, uniforms.pulseTarget1, uniforms.pulseTarget2, uniforms.pulseTarget3, uniforms.pulseTarget4 };
+        float3 pColors[5] = {
+            float3(0.4f, 9.2f, 10.0f),
+            float3(9.8f, 1.2f, 7.6f),
+            float3(10.0f, 7.2f, 0.6f),
+            float3(1.2f, 9.8f, 3.6f),
+            float3(6.2f, 2.0f, 10.0f)
+        };
+        for (int pt = 0; pt < 5; pt++) {
+            if (pTargets[pt].w > 0.5f) {
+                float pBeam = laserBeamIntensity(primaryOrigin, primaryDirection, firstSurfaceDistance, orbCenter, pTargets[pt].xyz, pixelAngle, 1.35f);
+                if (hasBounce1) {
+                    pBeam += laserBeamIntensity(bounce1Origin, bounce1BeamDirection, bounce1Distance, orbCenter, pTargets[pt].xyz, pixelAngle, 1.8f) * bounce1Throughput.x * 1.15f;
+                }
+                accumulated += pColors[pt] * pBeam * (0.55f + 0.75f * pulseIntensity);
+            }
+        }
+
+        // 4. Onda de choque expansiva sobre el suelo alrededor de Lumi
+        if (uniforms.pulseOriginPos.w > 0.5f && firstSurfaceDistance < 40.0f) {
+            float3 worldHitP = primaryOrigin + primaryDirection * firstSurfaceDistance;
+            float ringDist = length(worldHitP.xz - uniforms.pulseOriginPos.xz);
+            float expandR = (1.0f - pulseIntensity) * 18.0f;
+            float ringMask = smoothstep(0.65f, 0.0f, abs(ringDist - expandR)) * pulseIntensity;
+            accumulated += float3(0.4f, 3.2f, 4.8f) * ringMask * 1.4f;
+        }
+    }
+
+    // 💨 Esquive Fotónico: destello cian de velocidad en los bordes de pantalla
+    if (uniforms.dashEffect.w > 0.001f) {
+        float dPow = uniforms.dashEffect.w;
+        float2 ndcScreen = float2((float(tid.x) / max(1.0f, float(width))) * 2.0f - 1.0f, (float(tid.y) / max(1.0f, float(height))) * 2.0f - 1.0f);
+        float edgeGlow = smoothstep(0.50f, 1.15f, length(ndcScreen));
+        accumulated += float3(0.08f, 0.85f, 1.35f) * edgeGlow * dPow * 0.65f;
     }
 
     if (isMirrorViewport) {

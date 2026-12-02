@@ -40,6 +40,14 @@ private struct RTUniforms {
     var prevCameraForward: SIMD4<Float> = .zero
     var remoteFlashOrigin: SIMD4<Float> = .zero
     var remoteFlashDirection: SIMD4<Float> = .zero
+    var pulseOrbPos: SIMD4<Float> = .zero
+    var pulseOriginPos: SIMD4<Float> = .zero
+    var pulseTarget0: SIMD4<Float> = .zero
+    var pulseTarget1: SIMD4<Float> = .zero
+    var pulseTarget2: SIMD4<Float> = .zero
+    var pulseTarget3: SIMD4<Float> = .zero
+    var pulseTarget4: SIMD4<Float> = .zero
+    var dashEffect: SIMD4<Float> = .zero
 }
 
 private struct RTLaserResult {
@@ -1483,6 +1491,7 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
     var photonFlightUnlocked = false
     private var isPhotonFlying = false
     var onPerfectParry: (() -> Void)?
+    var onPerfectDodge: (() -> Void)?
     var onLightPulseStunned: ((Int) -> Void)?
     var onBossPhaseChanged: ((Int) -> Void)?
     private var lastReportedBossPhase: Int = 0
@@ -1492,7 +1501,12 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
     private var lastHeldToolForParry: GameHeldTool = .none
     private var dashTimeRemaining: Float = 0
     private var dashInvulnerableRemaining: Float = 0
+    private var dashEffectTimer: Float = 0
     private var dashDirection = SIMD2<Float>(0, 0)
+    private var pulseOrbTimer: Float = 0
+    private var pulseOrbPosition: SIMD3<Float> = .zero
+    private var pulseOriginPlayerPos: SIMD3<Float> = .zero
+    private var pulseTargetPositions: [SIMD3<Float>] = Array(repeating: .zero, count: 5)
     private var handledDashRequestID = 0
     private var handledPulseRequestID = 0
     private var npcStunTimers = [Float](repeating: 0, count: 5)
@@ -2871,22 +2885,38 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             ) * dt * 0.22
         }
 
-        // 💨 Esquive rápido: impulso corto en la dirección del joystick (o hacia adelante) con invulnerabilidad
+        // 💨 Esquive Fotónico: ráfaga veloz de 16.5 m/s con 0.55 s de invulnerabilidad + Esquive Perfecto
         if dashQueued {
             dashQueued = false
             if !isClimbingLadder && !isSlidingOnToboggan && !isPlayerDead {
                 dashDirection = magnitude > 0.1 ? desiredDirection : cameraForward
-                dashTimeRemaining = 0.22
-                dashInvulnerableRemaining = 0.40
+                dashTimeRemaining = 0.28
+                dashInvulnerableRemaining = 0.55
+                dashEffectTimer = 0.35
                 if isCoverActive { coverExitLatch = true; onCoverExitRequested?() }
-                audio.playSwimStrokeSound(intensity: 0.6)
+                audio.playPhotonDashSound()
+                let isThreatNear = npcPositions.indices.contains { idx in
+                    guard npcHealths[idx] > 0 && npcRespawnTimers[idx] <= 0 else { return false }
+                    let dist = simd_distance(npcPositions[idx], playerPosition)
+                    let activeFire = botLaserActiveTimers[idx] > 0 || botLaserChargeTimers[idx] > 0.40
+                    return (activeFire && dist < 11.5) || dist < 3.6
+                }
+                if isThreatNear {
+                    onPerfectDodge?()
+                }
             }
         }
         if dashTimeRemaining > 0 {
             dashTimeRemaining = max(0, dashTimeRemaining - dt)
-            horizontalVelocity = dashDirection * 11.0
+            let taper = min(1.0, dashTimeRemaining / 0.06)
+            horizontalVelocity = dashDirection * (16.5 * max(0.45, taper))
         }
         if dashInvulnerableRemaining > 0 { dashInvulnerableRemaining = max(0, dashInvulnerableRemaining - rawDt) }
+        if dashEffectTimer > 0 { dashEffectTimer = max(0, dashEffectTimer - rawDt) }
+        if pulseOrbTimer > 0 {
+            pulseOrbTimer = max(0, pulseOrbTimer - dt)
+            pulseOrbPosition.y += sin(elapsedTime * 5.0) * 0.18 * dt
+        }
 
         var proposed = playerPosition
         proposed.x += horizontalVelocity.x * dt
@@ -3726,21 +3756,67 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
         remoteAgentsFiringLastFrame = firingNow
     }
 
-    /// 💫 Pulso de Luz: onda que aturde 2 s a los enemigos a menos de 8 m y corta sus láseres.
+    /// 🪩 Pulso de Luz (Bola Disco Prismática): invoca un prisma orbital que refracta láseres a todos los enemigos en 18 m, inflige 6 de daño y aturde 3 s.
     private func triggerLightPulse() {
-        var stunned = 0
+        pulseOrbTimer = 2.0
+        pulseOriginPlayerPos = playerPosition + SIMD3<Float>(0, 1.0, 0)
+        pulseOrbPosition = playerPosition + SIMD3<Float>(0, 3.6, 0)
+        var targets: [SIMD3<Float>] = []
+        var affected = 0
+        var eliminated = 0
+
         for i in npcPositions.indices where npcHealths[i] > 0 && npcRespawnTimers[i] <= 0 {
-            if simd_distance(npcPositions[i], playerPosition) < 8.0 {
-                npcStunTimers[i] = 2.0
+            let dist = simd_distance(npcPositions[i], playerPosition)
+            if dist < 18.0 {
+                let targetHitPos = npcPositions[i] + SIMD3<Float>(0, 1.0, 0)
+                if targets.count < 5 {
+                    targets.append(targetHitPos)
+                }
+                npcStunTimers[i] = 3.0
                 botLaserActiveTimers[i] = 0
                 botLaserChargeTimers[i] = 0
-                botLaserCooldownTimers[i] = 1.2
-                stunned += 1
+                botLaserCooldownTimers[i] = 2.2
+                // Empuje radial hacia afuera
+                let away = npcPositions[i] - playerPosition
+                let flatAway = SIMD2<Float>(away.x, away.z)
+                if simd_length(flatAway) > 0.05 {
+                    let dir = simd_normalize(flatAway)
+                    npcPositions[i].x += dir.x * 1.4
+                    npcPositions[i].z += dir.y * 1.4
+                }
+                if isAuthorityForNPCs {
+                    npcHealths[i] = max(0, npcHealths[i] - 6.0)
+                    if npcHealths[i] <= 0 {
+                        addInternalScore(250)
+                        handleNPCElimination(index: i)
+                        eliminated += 1
+                    } else {
+                        addInternalScore(60)
+                    }
+                }
+                affected += 1
             }
         }
-        audio.playSubterraneanPortalPlungeSound()
-        pendingWaterImpulse = SIMD4<Float>(playerPosition.x, playerPosition.z, -1.2, 1)
-        onLightPulseStunned?(stunned)
+        if isAuthorityForNPCs && affected > 0 {
+            onNPCHealthsUpdate?(npcHealths)
+        }
+        // Si hay menos de 5 enemigos cerca, completar los 5 rayos prismáticos hacia el suelo alrededor de Lumi
+        var angleIdx = targets.count
+        while targets.count < 5 {
+            let angle = Float(angleIdx) * (.pi * 2.0 / 5.0) + playerYaw
+            let groundTarget = SIMD3<Float>(
+                playerPosition.x + cos(angle) * 7.5,
+                max(0.05, playerPosition.y - 0.1),
+                playerPosition.z + sin(angle) * 7.5
+            )
+            targets.append(groundTarget)
+            angleIdx += 1
+        }
+        pulseTargetPositions = targets
+
+        audio.playLightPulseNovaSound()
+        pendingWaterImpulse = SIMD4<Float>(playerPosition.x, playerPosition.z, -2.4, 1)
+        onLightPulseStunned?(eliminated > 0 ? eliminated : affected)
     }
 
     private func updateNPCSimulation(dt: Float, rawDt: Float) {
@@ -6497,6 +6573,18 @@ final class MetalRayRenderer: NSObject, MTKViewDelegate {
             let dir = simd_normalize(fwd + SIMD3<Float>(0, -0.12, 0))
             uniforms.remoteFlashOrigin = SIMD4<Float>(origin, 1)
             uniforms.remoteFlashDirection = SIMD4<Float>(dir, 0)
+        }
+        if pulseOrbTimer > 0 {
+            uniforms.pulseOrbPos = SIMD4<Float>(pulseOrbPosition, min(1.0, pulseOrbTimer / 2.0))
+            uniforms.pulseOriginPos = SIMD4<Float>(pulseOriginPlayerPos, 1)
+            uniforms.pulseTarget0 = SIMD4<Float>(pulseTargetPositions[0], 1)
+            uniforms.pulseTarget1 = SIMD4<Float>(pulseTargetPositions[1], 1)
+            uniforms.pulseTarget2 = SIMD4<Float>(pulseTargetPositions[2], 1)
+            uniforms.pulseTarget3 = SIMD4<Float>(pulseTargetPositions[3], 1)
+            uniforms.pulseTarget4 = SIMD4<Float>(pulseTargetPositions[4], 1)
+        }
+        if dashEffectTimer > 0 {
+            uniforms.dashEffect = SIMD4<Float>(playerPosition, min(1.0, dashEffectTimer / 0.35))
         }
         // Saltos de cámara (warp, respawn) invalidan el historial temporal
         if simd_distance(cameraPosition, lastCameraPosition) > 2.5 {
