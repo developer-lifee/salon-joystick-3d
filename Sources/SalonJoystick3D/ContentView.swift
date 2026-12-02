@@ -12349,21 +12349,27 @@ struct CampaignVictoryModalView: View {
 
     private let slides: [EpilogueSlide] = [
         EpilogueSlide(
-            chapterLabel: "EPÍLOGO I · LA REDENCIÓN DE UMBRA",
-            title: "La sombra recuerda la luz",
-            caption: "Al caer su coraza de Vantablack, el núcleo de Umbra vuelve a brillar. Las luminarias y las aguas del Salón reflejan el fin del Apagón.",
+            chapterLabel: "ACTO I · EL PRECIO DE LA SOMBRA",
+            title: "«Yo también juré proteger la luz…»",
+            caption: "Acorralado sobre el abismo del Submundo, Umbra confiesa su caída. Lumi entrecierra los ojos… y dispara un rayo de purificación.",
             clipName: "epilogue_1"
         ),
         EpilogueSlide(
-            chapterLabel: "EPÍLOGO II · EL AMANECER DEL PLANETA",
-            title: "La luz regresa al mundo",
-            caption: "El pulso del Chrono-Core cruza el Portal Espejo e ilumina el Gran Salón Arcoíris. Todo el santuario vuelve a resplandecer.",
+            chapterLabel: "ACTO II · LA RUPTURA DEL VANTABLACK",
+            title: "Lo que cae al vórtice no vuelve",
+            caption: "Doce placas oscuras estallan en chispas y se hunden en el Submundo. En el reflejo del agua, el núcleo de Umbra renace en oro puro.",
+            clipName: "epilogue_1"
+        ),
+        EpilogueSlide(
+            chapterLabel: "ACTO III · EL PULSO DEL CHRONO-CORE",
+            title: "Tres ondas devuelven el color",
+            caption: "Lumi alza el Chrono-Core frente al Portal Espejo. Cian, magenta y oro despiertan los cristales y las columnas del Gran Salón.",
             clipName: "epilogue_2"
         ),
         EpilogueSlide(
-            chapterLabel: "EPÍLOGO III · EL NUEVO GUARDIÁN",
-            title: "El ciclo se cierra",
-            caption: "Un nuevo amanecer comienza. Tu propio Lumi —la pequeña chispa que no se rindió— vela ahora sobre un mundo restaurado.",
+            chapterLabel: "ACTO IV · EL NUEVO GUARDIÁN",
+            title: "La chispa que no se rindió",
+            caption: "Con las Alas de Fotón desplegadas frente al amanecer, tu propio Lumi vela ahora sobre un mundo que volvió a creer en la luz.",
             clipName: "epilogue_3"
         )
     ]
@@ -12447,14 +12453,14 @@ struct CampaignVictoryModalView: View {
                     guard !showingSummary else { return }
                     model.liveEpilogueTime += 1.0 / 60.0
                     let t = model.liveEpilogueTime
-                    let act = t < 4.0 ? 0 : (t < 8.0 ? 1 : 2)
+                    let act = t < 6.0 ? 0 : (t < 13.0 ? 1 : (t < 20.0 ? 2 : 3))
                     if act != epilogueIndex {
                         withAnimation(.easeInOut(duration: 0.4)) {
                             epilogueIndex = act
                         }
-                        triggerActVoiceIfNeeded(act)
+                        triggerActVoiceIfNeeded(min(act, 2))
                     }
-                    if t >= 12.2 {
+                    if t >= 26.2 {
                         finishEpilogue()
                     }
                 }
